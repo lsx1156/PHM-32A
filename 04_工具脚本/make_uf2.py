@@ -1,8 +1,10 @@
 # -*- coding: utf-8 -*-
-"""把 RP2350 的 .bin 打包成 UF2（不依赖 picotool）。
+"""把 RP2350 的一个或多个 .bin 打包成 UF2（不依赖 picotool）。
 
-用法：python make_uf2.py <input.bin> <output.uf2> [基地址]
-默认基地址 0x10000000，家族号 0xE48BFF59（RP2350 Arm Secure）。
+用法：
+  python make_uf2.py -o out.uf2 app.bin@0x10000000 core1.bin@0x10100000
+
+家族号默认 0xE48BFF59（RP2350 Arm Secure）。
 """
 import struct
 import sys
@@ -15,36 +17,58 @@ FAMILY_RP2350_ARM_S = 0xE48BFF59
 PAYLOAD = 256
 
 
-def pack(bin_path: str, uf2_path: str, base: int = 0x10000000) -> int:
-    with open(bin_path, "rb") as f:
+def segments(spec):
+    with open(spec["path"], "rb") as f:
         data = f.read()
     if not data:
-        raise SystemExit("输入文件为空")
+        raise SystemExit("empty input: %s" % spec["path"])
+    for i in range(0, len(data), PAYLOAD):
+        yield spec["addr"] + i, data[i:i + PAYLOAD]
 
-    blocks = [data[i:i + PAYLOAD] for i in range(0, len(data), PAYLOAD)]
-    total = len(blocks)
+
+def pack(specs, uf2_path):
+    all_blocks = []
+    for spec in specs:
+        all_blocks.extend(segments(spec))
+    total = len(all_blocks)
     out = bytearray()
-    for idx, chunk in enumerate(blocks):
+    for idx, (addr, chunk) in enumerate(all_blocks):
         blk = bytearray(512)
         struct.pack_into("<IIIIIIII", blk, 0,
                          MAGIC0, MAGIC1, FLAG_FAMILY_ID,
-                         base + idx * PAYLOAD, PAYLOAD, idx, total,
+                         addr, PAYLOAD, idx, total,
                          FAMILY_RP2350_ARM_S)
         blk[32:32 + len(chunk)] = chunk
-        # 尾部补 0xFF，让空余区保持擦除态
         for i in range(32 + len(chunk), 32 + PAYLOAD):
             blk[i] = 0xFF
         struct.pack_into("<I", blk, 508, MAGIC_END)
         out += blk
-
     with open(uf2_path, "wb") as f:
         f.write(out)
     return total
 
 
-if __name__ == "__main__":
-    if len(sys.argv) < 3:
+def main(argv):
+    if "-o" in argv:
+        oi = argv.index("-o")
+        out_path = argv[oi + 1]
+        rest = [a for j, a in enumerate(argv) if j not in (oi, oi + 1)]
+    else:
+        out_path = "out.uf2"
+        rest = argv
+    rest = [a for a in rest if not a.startswith("make_uf2")]
+    specs = []
+    for item in rest:
+        if "@" in item:
+            path, addr = item.rsplit("@", 1)
+        else:
+            path, addr = item, "0x10000000"
+        specs.append({"path": path, "addr": int(addr, 0)})
+    if not specs:
         raise SystemExit(__doc__)
-    base = int(sys.argv[3], 0) if len(sys.argv) > 3 else 0x10000000
-    n = pack(sys.argv[1], sys.argv[2], base)
-    print("blocks=%d  ->  %s" % (n, sys.argv[2]))
+    n = pack(specs, out_path)
+    print("segments=%d blocks=%d -> %s" % (len(specs), n, out_path))
+
+
+if __name__ == "__main__":
+    main(sys.argv[1:])

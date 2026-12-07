@@ -1,0 +1,18 @@
+/*
+ * PHM-32A Zephyr selftest: route console to USB CDC-ACM.
+ * Board target is rpi_pico2/rp2350a/m33, so the file name must be
+ * rpi_pico2_rp2350a_m33.overlay for Zephyr to pick it up automatically.
+ */
+
+/ {
+	chosen {
+		zephyr,console = &cdc_acm_uart0;
+		zephyr,shell-uart = &cdc_acm_uart0;
+	};
+};
+
+&zephyr_udc0 {
+	cdc_acm_uart0: cdc_acm_uart0 {
+		compatible = "zephyr,cdc-acm-uart";
+	};
+};
