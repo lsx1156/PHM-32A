@@ -1,4 +1,6 @@
-/* PHM-32A core 1 payload linker script: runs in place from flash. */
+/* PHM-32A core 1 payload linker script: runs in place from flash, with a
+ * small RAM-resident section used to compare XIP against SRAM execution.
+ */
 ENTRY(c1_entry)
 
 MEMORY
@@ -13,7 +15,18 @@ SECTIONS
         KEEP(*(.vectors))
         *(.text*)
         *(.rodata*)
+        . = ALIGN(4);
+        __ramfunc_lma_start = .;
     } > FLASH
+
+    .ramfunc : {
+        __ramfunc_vma_start = .;
+        *(.ramfunc*)
+        . = ALIGN(4);
+        __ramfunc_vma_end = .;
+    } > RAM AT > FLASH
+
+    __ramfunc_lma_end = __ramfunc_lma_start + SIZEOF(.ramfunc);
 
     .data : {
         *(.data*)

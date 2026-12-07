@@ -1,10 +1,11 @@
 /*
- * PHM-32A nested-kernel M1: Zephyr on core 0, bare payload on core 1,
- * one command ring in each direction.
+ * PHM-32A nested-kernel M2: verification build.
  *
- * Milestone M1 proves the control path: core 0 publishes a loop-load
- * coefficient through the request ring, core 1 applies it, and core 0 sees the
- * effect as a change in the rate at which core 1's counter advances.
+ * Answers four questions with numbers instead of opinions:
+ *   T1 IPC      - command ring delivers every command exactly once
+ *   T2 RAM code - same workload from XIP flash vs SRAM, measured on core 1
+ *   T3 memory   - repeated alloc/free returns the heap to its baseline
+ *   T4 jitter   - spread of a 10 ms software period on core 0
  */
 #include <zephyr/kernel.h>
 #include <zephyr/sys/printk.h>
@@ -13,17 +14,7 @@
 #include <zephyr/drivers/gpio.h>
 
 #define SHARED_BASE 0x20070000u
-#define SH_MAGIC    (*(volatile unsigned int *)(SHARED_BASE + 0x00))
-#define SH_COUNTER  (*(volatile unsigned int *)(SHARED_BASE + 0x04))
-#define SH_HEART    (*(volatile unsigned int *)(SHARED_BASE + 0x08))
-#define SH_WHOAMI   (*(volatile unsigned int *)(SHARED_BASE + 0x0C))
-#define SH_CMD_HEAD (*(volatile unsigned int *)(SHARED_BASE + 0x10))
-#define SH_CMD_TAIL (*(volatile unsigned int *)(SHARED_BASE + 0x14))
-#define SH_CMD_SLOT(i) (*(volatile unsigned int *)(SHARED_BASE + 0x18 + (((i) & 3u) * 4u)))
-#define SH_SPIN     (*(volatile unsigned int *)(SHARED_BASE + 0x28))
-#define SH_APPLIED  (*(volatile unsigned int *)(SHARED_BASE + 0x2C))
-
-#define MAGIC_ALIVE 0xC0DE1234u
+#include "phm_shared.h"
 
 #define C1_VTOR 0x10100000u
 #define C1_ENTRY (*(volatile unsigned int *)(C1_VTOR + 4))
@@ -35,7 +26,10 @@
 #define FIFO_ST_RDY (1u << 1)
 #define FIFO_ST_VLD (1u << 0)
 
-static unsigned int c1_stack[1024] __attribute__((aligned(8)));
+#define TIMERAWL (*(volatile unsigned int *)(0x400B0000u + 0x28u))
+
+/* top of the 8 KB RAM region reserved by c1.ld (0x20076000 + 0x2000) */
+#define C1_SP_TOP 0x20078000u
 
 static const struct gpio_dt_spec led = GPIO_DT_SPEC_GET(DT_ALIAS(led0), gpios);
 
@@ -86,31 +80,64 @@ static void launch_core1(unsigned int vtor, unsigned int sp, unsigned int entry)
 	}
 }
 
-/* Publish one command word into the request ring (core 0 is the producer). */
-static bool send_cmd(unsigned int v)
+static bool send_cmd(unsigned int v, int timeout_ms)
 {
-	unsigned int head = SH_CMD_HEAD;
-	unsigned int tail = SH_CMD_TAIL;
+	int waited = 0;
 
-	if ((head - tail) >= 4u) {
-		return false;
+	while (waited <= timeout_ms) {
+		unsigned int head = SH_CMD_HEAD;
+		unsigned int tail = SH_CMD_TAIL;
+
+		if ((head - tail) < 4u) {
+			SH_CMD_SLOT(head) = v;
+			barrier();
+			SH_CMD_HEAD = head + 1u;
+			barrier();
+			return true;
+		}
+		k_msleep(1);
+		waited++;
 	}
-	SH_CMD_SLOT(head) = v;
-	barrier();
-	SH_CMD_HEAD = head + 1u;
-	barrier();
-	return true;
+	return false;
+}
+
+static K_SEM_DEFINE(scan_sem, 0, 1);
+
+static void scan_timer_cb(struct k_timer *timer)
+{
+	ARG_UNUSED(timer);
+	k_sem_give(&scan_sem);
+}
+
+static K_TIMER_DEFINE(scan_timer, scan_timer_cb, NULL);
+
+static int max_blocks(size_t sz)
+{
+	void *blk[64];
+	int n = 0;
+
+	while (n < 64) {
+		void *b = k_malloc(sz);
+
+		if (b == NULL) {
+			break;
+		}
+		blk[n++] = b;
+	}
+	for (int i = 0; i < n; i++) {
+		k_free(blk[i]);
+	}
+	return n;
 }
 
 int main(void)
 {
 	bool led_ok = false;
-	unsigned int last = 0u;
-	unsigned int stable = 0u;
 	unsigned int entry;
-	unsigned int rate = 0u;
-	unsigned int rate_fast = 0u;
-	unsigned int rate_slow = 0u;
+	unsigned int i;
+	unsigned int applied0;
+
+	/* T3: heap baseline */
 
 	if (gpio_is_ready_dt(&led)) {
 		led_ok = (gpio_pin_configure_dt(&led, GPIO_OUTPUT_INACTIVE) == 0);
@@ -124,61 +151,225 @@ int main(void)
 	SH_CMD_TAIL = 0u;
 	SH_SPIN = 0u;
 	SH_APPLIED = 0u;
+	SH_V_DONE = 0u;
 
 	entry = C1_ENTRY;
 
-	printk("\nPHM-32A nested kernel M1\n");
-	printk("zephyr=%s\n", KERNEL_VERSION_STRING);
-	printk("board=%s\n", CONFIG_BOARD_TARGET);
+	printk("\nPHM-32A nested kernel M2 verification\n");
+	printk("zephyr=%s board=%s\n", KERNEL_VERSION_STRING, CONFIG_BOARD_TARGET);
 	printk("c0_cores=%d led=%d\n", CONFIG_MP_MAX_NUM_CPUS, led_ok ? 1 : 0);
 
-	launch_core1(C1_VTOR, (unsigned int)&c1_stack[1024], entry);
-	printk("core1 launched: vtor=0x%08x sp=0x%08x entry=0x%08x\n",
-	       C1_VTOR, (unsigned int)&c1_stack[1024], entry);
+	/* core 1 runs on the stack reserved inside c1.ld, not on a Zephyr array:
+	 * those two must be the same address or the high-water scan paints a
+	 * region nobody uses and always reports zero. */
+	launch_core1(C1_VTOR, C1_SP_TOP, entry);
+	printk("core1 launched entry=0x%08x sp=0x%08x\n", entry, C1_SP_TOP);
 
-	for (int i = 0; i < 32; i++) {
-		unsigned int now;
-
-		k_msleep(250);
-		now = SH_COUNTER;
-		rate = (now - last) * 4u;   /* samples per second */
-		last = now;
-
-		if (SH_COUNTER != 0u) {
-			stable++;
-		}
-		printk("magic=0x%08x whoami=%u counter=%u rate=%u/s spin=%u applied=%u\n",
-		       SH_MAGIC, SH_WHOAMI, now, rate, SH_SPIN, SH_APPLIED);
-
-		/* t = 2 s: slow core 1 down; t = 5 s: speed it back up */
-		if (i == 7) {
-			rate_fast = rate;
-			printk("cmd -> spin 200000\n");
-			(void)send_cmd(200000u);
-		}
-		if (i == 20) {
-			rate_slow = rate;
-			printk("cmd -> spin 20000\n");
-			(void)send_cmd(20000u);
-		}
-		if (led_ok) {
-			gpio_pin_toggle_dt(&led);
-		}
+	while (SH_V_DONE == 0u) {
+		k_msleep(5);
 	}
 
-	printk("=== m1 summary ===\n");
-	printk("alive=%d\n", (SH_MAGIC == MAGIC_ALIVE) ? 1 : 0);
-	printk("whoami=%u\n", SH_WHOAMI);
-	printk("applied=%u\n", SH_APPLIED);
-	printk("rate_fast=%u/s\n", rate_fast);
-	printk("rate_slow=%u/s\n", rate_slow);
-	printk("usable=%d\n", (SH_MAGIC == MAGIC_ALIVE && SH_APPLIED >= 2u &&
-			       rate_fast > (rate_slow * 2u)) ? 1 : 0);
-	printk("m1 %s\n", (SH_MAGIC == MAGIC_ALIVE && SH_APPLIED >= 2u &&
-			   rate_fast > (rate_slow * 2u)) ? "PASS" : "FAIL");
+	printk("\n[T2] core1 A/B workload, %u iterations\n", SH_V_ITERS);
+	printk("  xip_flash_us=%u\n", SH_V_FLASH_US);
+	printk("  sram_copy_us=%u\n", SH_V_RAM_US);
+	if (SH_STACK_HWM != 0u) {
+		printk("  ramfunc_vma=0x%08x core1_stack_hwm=%u bytes\n",
+		       SH_V_RAMCOPY, SH_STACK_HWM);
+	} else {
+		/* nothing was written into the measured band: core 1 never went
+		 * deeper than the 256 byte guard, so this is a bound, not a zero */
+		printk("  ramfunc_vma=0x%08x core1_stack_hwm=<256B (guard band)\n",
+		       SH_V_RAMCOPY);
+	}
 
+	/* T1: every command must be applied exactly once */
+	printk("\n[T1] command ring, 20 commands\n");
+	applied0 = SH_APPLIED;
+	for (i = 0; i < 20u; i++) {
+		if (!send_cmd(20000u + (i & 3u) * 1000u, 20)) {
+			printk("  send timeout at %u\n", i);
+			break;
+		}
+		k_msleep(2);
+	}
+	k_msleep(60);
+	printk("  sent=%u applied_delta=%u spin=%u\n", i, SH_APPLIED - applied0, SH_SPIN);
+
+	/* T4: wake-up jitter of a 10 ms k_msleep() loop.
+	 * This measures scheduler wake-up latency, not PLC scan jitter: a scan
+	 * would be anchored to the 1 kHz tick the same way, but the numbers here
+	 * are an upper bound only and must be labelled as such. */
+	printk("\n[T4] wake-up jitter, k_msleep(10) x 200 samples\n");
+	{
+		unsigned int prev = TIMERAWL;
+		unsigned int dmin = 0xFFFFFFFFu, dmax = 0u;
+		unsigned long sum = 0u;
+
+		for (i = 0; i < 200u; i++) {
+			unsigned int now;
+			unsigned int d;
+
+			k_msleep(10);
+			now = TIMERAWL;
+			d = now - prev;
+			prev = now;
+			if (i == 0u) {
+				continue;
+			}
+			if (d < dmin) {
+				dmin = d;
+			}
+			if (d > dmax) {
+				dmax = d;
+			}
+			sum += d;
+		}
+		printk("  period_us min=%u avg=%lu max=%u spread=%u\n",
+		       dmin, sum / 199u, dmax, dmax - dmin);
+	}
+
+	/* T3: alloc/free churn must not move the heap watermark */
+	printk("\n[T3] heap churn, 200 rounds of 32 x 48 B\n");
+	printk("  max_blocks_before=%d\n", max_blocks(48));
+	for (i = 0; i < 200u; i++) {
+		void *blk[32];
+		int j;
+
+		for (j = 0; j < 32; j++) {
+			blk[j] = k_malloc(48);
+			if (blk[j] != NULL) {
+				*(volatile char *)blk[j] = (char)j;
+			}
+		}
+		for (j = 0; j < 32; j++) {
+			if (blk[j] != NULL) {
+				k_free(blk[j]);
+			}
+		}
+	}
+	printk("  max_blocks_after=%d\n", max_blocks(48));
+
+	/* T5: scan-path jitter. A k_timer fires every 10 ms and releases a
+	 * semaphore; the thread records the instant it actually starts running.
+	 * That interval is what a PLC scan would see as jitter, unlike the
+	 * k_msleep() wake-up latency measured in T4. */
+	printk("\n[T5] scan-path jitter, k_timer 10 ms -> k_sem -> thread, 500 samples\n");
+	{
+		unsigned int prev = 0u;
+		unsigned int dmin = 0xFFFFFFFFu, dmax = 0u;
+		unsigned long sum = 0u;
+		unsigned int nb0 = 0u, nb5 = 0u, nb10 = 0u, nb50 = 0u, nbhi = 0u;
+		unsigned int got = 0u, misses = 0u;
+
+		k_timer_start(&scan_timer, K_MSEC(10), K_MSEC(10));
+		for (i = 0; i < 500u; i++) {
+			unsigned int now;
+			unsigned int d;
+
+			if (k_sem_take(&scan_sem, K_MSEC(100)) != 0) {
+				misses++;
+				continue;
+			}
+			now = TIMERAWL;
+			if (got) {
+				d = now - prev;
+				if (d < dmin) {
+					dmin = d;
+				}
+				if (d > dmax) {
+					dmax = d;
+				}
+				sum += d;
+				{
+					unsigned int e = (d > 10000u) ? (d - 10000u) : (10000u - d);
+
+					if (e <= 1u) {
+						nb0++;
+					} else if (e <= 5u) {
+						nb5++;
+					} else if (e <= 10u) {
+						nb10++;
+					} else if (e <= 50u) {
+						nb50++;
+					} else {
+						nbhi++;
+					}
+				}
+			}
+			prev = now;
+			got = 1u;
+		}
+		k_timer_stop(&scan_timer);
+		printk("  interval_us min=%u avg=%lu max=%u spread=%u misses=%u\n",
+		       dmin, sum / 499u, dmax, dmax - dmin, misses);
+		printk("  buckets_us <=1:%u <=5:%u <=10:%u <=50:%u >50:%u\n",
+		       nb0, nb5, nb10, nb50, nbhi);
+	}
+
+	/* T6: feature snapshot Core 0 -> Core 1 through a seqlock, plus the
+	 * reverse ring Core 1 -> Core 0 carrying {snapshot seq, payload sum}.
+	 * For frame k the eight words sum to 136*k + 28, so the reader can
+	 * prove the payload crossed intact without a side channel. */
+	printk("\n[T6] feature snapshot + reverse ring, 200 frames\n");
+	{
+		unsigned int written = 0u, read_back = 0u, seq_err = 0u, sum_err = 0u;
+		unsigned int last_seq = 0u;
+		int f;
+
+		for (f = 0; f < 200; f++) {
+			int w;
+
+			SH_SNAP_SEQ = SH_SNAP_SEQ + 1u;	/* odd: writing */
+			__asm volatile("dmb sy" ::: "memory");
+			for (i = 0; i < SH_SNAP_WORDS; i++) {
+				SH_SNAP(i) = (int)(f * 17u) + (int)i;
+			}
+			__asm volatile("dmb sy" ::: "memory");
+			SH_SNAP_SEQ = SH_SNAP_SEQ + 1u;	/* even: stable */
+			written++;
+
+			for (w = 0; w < 20; w++) {
+				while (SH_RX_TAIL != SH_RX_HEAD) {
+					unsigned int t = SH_RX_TAIL;
+					unsigned int rseq = SH_RX_SEQ(t);
+					unsigned int rsum = SH_RX_VAL(t);
+
+					__asm volatile("dmb sy" ::: "memory");
+					SH_RX_TAIL = t + 1u;
+					read_back++;
+					if (rseq <= last_seq) {
+						seq_err++;
+					}
+					last_seq = rseq;
+					if (rseq >= 2u) {
+						unsigned int k = (rseq >> 1) - 1u;
+
+						if (rsum != (136u * k + 28u)) {
+							sum_err++;
+						}
+					}
+				}
+				k_msleep(1);
+			}
+		}
+		printk("  written=%u seen_by_c1=%u pushed=%u torn=%u\n",
+		       written, SH_V_SNAP_SEEN, SH_V_RX_PUSHED, SH_V_SNAP_TORN);
+		printk("  read_back=%u seq_err=%u sum_err=%u\n",
+		       read_back, seq_err, sum_err);
+	}
+	printk("\n=== m2 + m3 ===\n");
+	printk("alive=%d applied_total=%u\n", (SH_MAGIC == MAGIC_ALIVE) ? 1 : 0, SH_APPLIED);
+
+	/* Keep the counters visible: the host may attach after the summary has
+	 * already gone out, and a one-shot print cannot be recovered without
+	 * reflashing. One line every 2 s costs nothing. */
 	for (;;) {
-		k_msleep(1000);
+		k_msleep(2000);
+		printk("[hb] snap_seen=%u pushed=%u torn=%u uptime=%u\n",
+		       SH_V_SNAP_SEEN, SH_V_RX_PUSHED, SH_V_SNAP_TORN,
+		       (unsigned int)k_uptime_get_32());
 	}
 	return 0;
 }
+
+
