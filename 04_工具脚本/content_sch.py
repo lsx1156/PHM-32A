@@ -131,7 +131,7 @@ table(
 body("本页连线关系如下。5 V 输出由 `R1=52.3 kΩ`、`R2=10 kΩ` 分压反馈（TPS54360 的 Vref 为 0.8 V，"
      "Vout = 0.8×(1+R1/R2) ≈ 5.0 V）；续流二极管用 SS34，电感取 22 µH/3 A 屏蔽式；"
      "输入侧再并 10 µF/100 V 陶瓷，输出侧 22 µF×2 + 100 nF。")
-body("24 V 母线电压同样需要检测。`PWR_24V` 经 100 kΩ / 10 kΩ 分压到 `SENSE_24V`（GPIO44 / ADC2），"
+body("24 V 母线电压同样需要检测。`PWR_24V` 经 100 kΩ / 10 kΩ 分压到 `SENSE_24V`（GPIO43 / ADC3），"
      "分压点并 100 nF，串 1 kΩ 进 ADC。24 V 时约 2.18 V，36 V 时 3.27 V——逼近 3.3 V 量程，"
      "所以分压比取 11:1 而不是 10:1。")
 body("本页需特别注意以下几处。① TVS 的地要回到 `GND` 而不是 `GND_ISO`；② 共模电感两个绕组的方向不能接反，"
@@ -184,7 +184,7 @@ table(
     ],
     widths=[1.1, 5.3, 2.3, 1.6, 6.5], size=9, align_center={0, 3},
 )
-body("本页连线关系如下。`LCD_SCK`/`LCD_MOSI`/`LCD_MISO`/`LCD_CS`/`LCD_DC`/`LCD_RST` 分别接 GPIO0/1/2/3/4/5，"
+body("本页连线关系如下。`LCD_MISO`/`LCD_CS`/`LCD_SCK`/`LCD_MOSI`/`LCD_DC`/`LCD_RST` 分别接 GPIO0/1/2/3/4/5，"
      "`BL_PWM`=GPIO6；按键经 74HC4051 扫描，`KEY_A0`/`KEY_A1`/`KEY_A2`=GPIO21/22/23、`KEY_IN`=GPIO24（10 kΩ 上拉）。"
      "SPI 只作发送，`LCD_MISO` 仅用于读模组 ID，接排针第八脚但不强制连接。")
 body("本页需特别注意以下几处。① SPI 时钟按 40 MHz 布线，六根信号线等长（偏差 ≤5 mm），"
@@ -208,7 +208,7 @@ table(
     ],
     widths=[1.2, 5.5, 2.4, 1.5, 6.6], size=9, align_center={0, 3},
 )
-body("本页连线关系如下。`SPI0`：`SCK`=GPIO16、`MOSI`=GPIO17、`MISO`=GPIO18、`CS`=GPIO19、`INT1`=GPIO20。"
+body("本页连线关系如下。ADXL345 走 SPI0 的第二组引脚：`MISO`=GPIO16、`CS`=GPIO17、`SCK`=GPIO18、`MOSI`=GPIO19、`INT1`=GPIO20。"
      "SPI 走线总长 ≤50 mm，且不要与 `LCD_SCK` 平行长距离走。")
 body("本页需特别注意以下几处。ADXL345 模块多数是 3.3 V 供电、IO 也是 3.3 V，**不要接 5 V**；"
      "模块上的 `SDO` 在 SPI 模式下是 MISO，不是地址选择。")
@@ -234,10 +234,10 @@ table(
     ],
     widths=[1.2, 5.3, 2.6, 1.5, 6.6], size=9, align_center={0, 3},
 )
-body("本页连线关系如下。`UART0_TX`=GPIO31、`UART0_RX`=GPIO32、`RS485_DE`=GPIO33；"
+body("本页连线关系如下。`UART0_TX`=GPIO28、`UART0_RX`=GPIO29、`RS485_DE`=GPIO27；"
      "ADM2483 的逻辑侧电源用 3.3 V、总线侧用隔离 5 V；`GND_ISO` 只在 S5 这一小块铺，"
      "与 `GND` 之间隔离带 ≥8 mm，隔离带下方所有层挖空。"
-     "CAN 侧与 ADXL345、触摸共用 SPI0，`CAN_CS`=GPIO25、`CAN_INT`=GPIO26，"
+     "CAN 侧与 ADXL345 共用 SPI0，`CAN_CS`=GPIO25、`CAN_INT`=GPIO26，"
      "MCP2515 用 8 MHz 晶振，SPI 时钟不超过 10 MHz。")
 body("本页需特别注意以下几处。① `GND_ISO` 绝对不能和 `GND` 在板上任何地方短接（包括测试点）；"
      "② 隔离 DC-DC 的输入输出地必须分开布线，不能“从下面绕过去”；"

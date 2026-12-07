@@ -132,9 +132,22 @@ static void c1_main(void)
     }
 }
 
+extern void (*const c1_vectors[16])(void);
+
 void c1_reset_handler(void)
 {
     SH_V_STAGE = STAGE_RESET;
+
+    /* Core 1 arrives here straight from the bootrom handshake, so none of the
+     * SDK's runtime_init has run: the FPU is still off and VTOR may point at
+     * whatever the launcher left behind. Both have to be right before the
+     * kernel touches S0-S15 in PendSV. */
+    *(volatile uint32_t *)0xE000ED88u |= (0xFu << 20);   /* CPACR: CP10/CP11 */
+    __asm volatile("dsb" ::: "memory");
+    __asm volatile("isb" ::: "memory");
+
+    *(volatile uint32_t *)0xE000ED08u = (uint32_t)c1_vectors;  /* VTOR */
+
     uint32_t *src = __data_lma_start;
     uint32_t *dst = __data_vma_start;
 
