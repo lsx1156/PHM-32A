@@ -36,6 +36,7 @@ static void task_vib(void *arg)
         SH_V_APP_SEQ = seq++;
         if (seq == 0u) {
             /* First pass through a scheduled task: the scheduler is alive. */
+            SH_V_STAGE = STAGE_RUNNING;
             SH_V_DONE = 1u;
         }
 
@@ -66,7 +67,9 @@ void vAssertCalled(const char *file, int line)
 {
     (void)file;
     SH_V_ERROR = 0xA55E0000u | ((uint32_t)line & 0xFFFFu);
+    SH_V_STAGE = STAGE_FAULT;
     SH_HEART = 0xBAD0BAD0u;
+    SH_V_DONE = 1u; /* wake core 0 so it can print the error code */
     for (;;) {
         __asm volatile("nop");
     }
@@ -75,6 +78,8 @@ void vAssertCalled(const char *file, int line)
 void vApplicationMallocFailedHook(void)
 {
     SH_V_ERROR = 0xDEAD0001u;
+    SH_V_STAGE = STAGE_FAULT;
+    SH_V_DONE = 1u;
     for (;;) {
         __asm volatile("nop");
     }
@@ -84,6 +89,8 @@ void vApplicationStackOverflowHook(TaskHandle_t pxTask, char *pcTaskName)
 {
     (void)pxTask;
     SH_V_ERROR = 0xDEAD0002u;
+    SH_V_STAGE = STAGE_FAULT;
+    SH_V_DONE = 1u;
     SH_V_STACK_OVF_NAME = ((uint32_t)(uintptr_t)pcTaskName);
     for (;;) {
         __asm volatile("nop");
@@ -103,16 +110,23 @@ static void c1_main(void)
     ok &= xTaskCreate(task_vib, "vib", 256, NULL, 2, NULL);
     ok &= xTaskCreate(task_stats, "stats", 256, NULL, 1, NULL);
 
+    SH_V_STAGE = STAGE_TASKS;
+
     if (ok != pdPASS) {
         SH_V_ERROR = 0xDEAD0003u;
+        SH_V_STAGE = STAGE_FAULT;
+        SH_V_DONE = 1u;
         for (;;) {
             __asm volatile("nop");
         }
     }
 
+    SH_V_STAGE = STAGE_SCHED;
     vTaskStartScheduler(); /* never returns unless the idle task cannot start */
 
     SH_V_ERROR = 0xDEAD0004u;
+    SH_V_STAGE = STAGE_FAULT;
+    SH_V_DONE = 1u;
     for (;;) {
         __asm volatile("nop");
     }
@@ -120,6 +134,7 @@ static void c1_main(void)
 
 void c1_reset_handler(void)
 {
+    SH_V_STAGE = STAGE_RESET;
     uint32_t *src = __data_lma_start;
     uint32_t *dst = __data_vma_start;
 
@@ -129,6 +144,8 @@ void c1_reset_handler(void)
     for (uint32_t *p = __bss_start; p < __bss_end; p++) {
         *p = 0u;
     }
+
+    SH_V_STAGE = STAGE_DATA;
 
     /* SysTick is per core on Cortex-M33, so enabling it here does not
      * disturb core 0's scheduler. Interrupt priorities are set by the port. */
@@ -140,12 +157,37 @@ extern void SVC_Handler(void);
 extern void PendSV_Handler(void);
 extern void SysTick_Handler(void);
 
-static void c1_fault_handler(void)
+/* A bare "IPSR=3" tells us nothing, so record the fault status registers and
+ * the stacked PC. EXC_RETURN bit 2 selects the stack that holds the frame. */
+void c1_fault_record(unsigned int exc_ret)
 {
-    SH_V_ERROR = 0xFA000000u | (*(volatile uint32_t *)0xE000ED04u & 0x1FFu);
+    unsigned int psp;
+    unsigned int msp;
+
+    __asm volatile("mrs %0, psp" : "=r"(psp));
+    __asm volatile("mrs %0, msp" : "=r"(msp));
+
+    volatile unsigned int *frame =
+        (exc_ret & 0x4u) ? (volatile unsigned int *)psp : (volatile unsigned int *)msp;
+
+    SH_V_CFSR = *(volatile unsigned int *)0xE000ED28u; /* CFSR  */
+    SH_V_HFSR = *(volatile unsigned int *)0xE000ED2Cu; /* HFSR  */
+    SH_V_EXC_RET = exc_ret;
+    SH_V_FAULT_PC = frame[6];
+
+    SH_V_ERROR = 0xFA000000u | (*(volatile unsigned int *)0xE000ED04u & 0x1FFu);
+    SH_V_STAGE = STAGE_FAULT;
+    SH_V_DONE = 1u;
     for (;;) {
         __asm volatile("nop");
     }
+}
+
+__attribute__((naked)) static void c1_fault_handler(void)
+{
+    __asm volatile("mov r0, lr\n\t"
+                   "bl c1_fault_record\n\t"
+                   "b .\n\t");
 }
 
 /* ARMv8-M vector table: 16 entries. Slot 1 is the entry point used by the

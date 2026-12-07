@@ -167,8 +167,17 @@ int main(void)
 	launch_core1(C1_VTOR, c1_sp, entry);
 	printk("core1 launched entry=0x%08x sp=0x%08x\n", entry, c1_sp);
 
-	while (SH_V_DONE == 0u) {
+	/* Wait for core 1 to reach its first scheduled task, but never forever:
+	 * a silent hang on core 1 must still produce a diagnosis. The breadcrumb
+	 * says how far it got. */
+	for (int i = 0; i < 600 && SH_V_DONE == 0u; i++) {
 		k_msleep(5);
+	}
+	if (SH_V_DONE == 0u) {
+		printk("\n[M4] core1 did NOT signal done\n");
+		printk("  stage=%u (1 reset,2 data,3 tasks,4 sched,5 running,238 fault)\n",
+		       SH_V_STAGE);
+		printk("  whoami=0x%08x error=0x%08x\n", SH_V_WHOAMI_APP, SH_V_ERROR);
 	}
 
 	/* M4: core 1 is now a FreeRTOS image, so report its scheduler state. */
@@ -177,6 +186,10 @@ int main(void)
 	       SH_V_APP_TICKS, SH_V_APP_SEQ);
 	printk("  heap_free=%u stack_hwm_vib=%u error=0x%08x\n",
 	       SH_V_HEAP_FREE, SH_V_STACK_HWM_VIB, SH_V_ERROR);
+	if (SH_V_ERROR != 0u) {
+		printk("  cfsr=0x%08x hfsr=0x%08x exc_ret=0x%08x fault_pc=0x%08x\n",
+		       SH_V_CFSR, SH_V_HFSR, SH_V_EXC_RET, SH_V_FAULT_PC);
+	}
 
 	printk("\n[T2] core1 A/B workload, %u iterations\n", SH_V_ITERS);
 	printk("  xip_flash_us=%u\n", SH_V_FLASH_US);

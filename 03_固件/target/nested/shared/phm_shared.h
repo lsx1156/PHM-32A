@@ -72,6 +72,21 @@
 #define SH_V_STACK_HWM_VIB (*(volatile unsigned int *)(SHARED_BASE + 0xE0))
 #define SH_V_ERROR         (*(volatile unsigned int *)(SHARED_BASE + 0xE4))
 #define SH_V_STACK_OVF_NAME (*(volatile unsigned int *)(SHARED_BASE + 0xE8))
+/* Breadcrumb: how far the core-1 image got before it stopped. Core 0 prints
+ * it when the image never signals DONE, so a silent hang still reports where. */
+#define SH_V_STAGE         (*(volatile unsigned int *)(SHARED_BASE + 0xEC))
+/* Fault triage: a HardFault that only reports "3" is useless. These four
+ * fields carry the fault status registers and the exception return value. */
+#define SH_V_CFSR          (*(volatile unsigned int *)(SHARED_BASE + 0xF0))
+#define SH_V_HFSR          (*(volatile unsigned int *)(SHARED_BASE + 0xF4))
+#define SH_V_EXC_RET       (*(volatile unsigned int *)(SHARED_BASE + 0xF8))
+#define SH_V_FAULT_PC      (*(volatile unsigned int *)(SHARED_BASE + 0xFC))
+#define STAGE_RESET      1u  /* reset handler entered */
+#define STAGE_DATA       2u  /* .data copied, .bss zeroed */
+#define STAGE_TASKS      3u  /* tasks created */
+#define STAGE_SCHED      4u  /* about to start the scheduler */
+#define STAGE_RUNNING    5u  /* a task has been scheduled */
+#define STAGE_FAULT      0xEEu
 
 #define MAGIC_FREERTOS    0x46524545u  /* "FREE" */
 
