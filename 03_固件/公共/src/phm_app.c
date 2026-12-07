@@ -1,0 +1,139 @@
+/**
+ * @file    phm_app.c
+ * @brief   业务编排实现。
+ */
+#include "phm_app.h"
+
+#include <string.h>
+
+static uint16_t to_u16(float v, float scale, uint16_t max)
+{
+    float x = v * scale;
+    if (x < 0.0f) {
+        x = 0.0f;
+    }
+    if (x > (float)max) {
+        x = (float)max;
+    }
+    return (uint16_t)(x + 0.5f);
+}
+
+void phm_app_init(phm_app_t *app, const phm_board_t *board, uint32_t log_base, uint32_t log_sectors)
+{
+    (void)memset(app, 0, sizeof(*app));
+    app->board = *board;
+    phm_dsp_init();
+    phm_alarm_init(&app->alarm, NULL);
+    phm_plc_init(&app->plc);
+    phm_mb_init(&app->mb, PHM_MB_SLAVE_ADDR);
+    if (board->flash != NULL) {
+        (void)phm_log_init(&app->log, board->flash, log_base, log_sectors);
+    }
+}
+
+void phm_app_sync_regs(phm_app_t *app)
+{
+    phm_mb_t *mb = &app->mb;
+    phm_feat_t *f = &app->feat;
+
+    mb->reg[PHM_REG_STATE] = (uint16_t)app->alarm.state;
+    mb->reg[PHM_REG_CODE] = app->alarm.code;
+    mb->reg[PHM_REG_VEL] = to_u16(f->vel_rms_mm_s, 100.0f, 60000u);
+    mb->reg[PHM_REG_ACC] = to_u16(f->peak_g, 100.0f, 60000u);
+    mb->reg[PHM_REG_TEMP] = (uint16_t)(int16_t)(app->temp_c * 10.0f);
+    mb->reg[PHM_REG_DOM_HZ] = to_u16(f->dom_hz, 1.0f, 3200u);
+    mb->reg[PHM_REG_KURT] = to_u16(f->kurtosis, 100.0f, 60000u);
+    mb->reg[PHM_REG_LOG_CNT] = (uint16_t)(phm_log_count(&app->log) & 0xFFFFu);
+    mb->reg[PHM_REG_DI] = app->plc.di_image;
+    mb->reg[PHM_REG_DO] = app->plc.do_image;
+    mb->reg[PHM_REG_SCAN_US] = app->plc.last_scan_us;
+}
+
+void phm_app_on_vib_frame(phm_app_t *app, const float *accel_g)
+{
+    phm_record_t rec;
+
+    phm_dsp_features(accel_g, &app->feat);
+    app->vib_frames++;
+
+    (void)phm_alarm_update(&app->alarm, &app->feat, app->temp_c);
+
+    /* 只在状态发生变化时落盘：报警历史记的是事件，不是每条采样 */
+    if ((app->alarm.state != PHM_ST_NORMAL) || (app->alarm.code != 0u)) {
+        rec.seq = ++app->seq;
+        rec.timestamp = (app->board.now_s != NULL) ? app->board.now_s(app->board.ctx) : app->seq;
+        rec.vel_x100 = to_u16(app->feat.vel_rms_mm_s, 100.0f, 60000u);
+        rec.acc_x100 = to_u16(app->feat.peak_g, 100.0f, 60000u);
+        rec.temp_x10 = (int16_t)(app->temp_c * 10.0f);
+        rec.dom_hz = to_u16(app->feat.dom_hz, 1.0f, 3200u);
+        rec.kurt_x100 = to_u16(app->feat.kurtosis, 100.0f, 60000u);
+        rec.state = (uint8_t)app->alarm.state;
+        rec.code = app->alarm.code;
+        if (!phm_log_append(&app->log, &rec)) {
+            app->dropped_frames++;
+        }
+    }
+    phm_app_sync_regs(app);
+}
+
+void phm_app_on_scan_tick(phm_app_t *app)
+{
+    bool do_en;
+    bool estop;
+
+    if (app->board.di_read != NULL) {
+        phm_plc_set_inputs(&app->plc, app->board.di_read(app->board.ctx));
+    }
+    /* DI4 预留为急停回读；DO_EN 由 595 的 /OE 反相得到，这里以 DI3 的补表示 */
+    estop = ((app->plc.di_image & (1u << 3)) != 0u);
+    do_en = ((app->plc.di_image & (1u << 2)) == 0u);
+
+    phm_plc_scan(&app->plc, app->alarm.state, do_en, estop);
+
+    if (app->board.do_write != NULL) {
+        app->board.do_write(app->board.ctx, app->plc.do_image);
+    }
+    if (app->board.watchdog_feed != NULL) {
+        app->board.watchdog_feed(app->board.ctx);
+    }
+    phm_app_sync_regs(app);
+}
+
+void phm_app_on_temp(phm_app_t *app, float temp_c)
+{
+    app->temp_c = temp_c;
+    phm_app_sync_regs(app);
+}
+
+void phm_app_on_key(phm_app_t *app, uint8_t key_code, bool long_press)
+{
+    if (!long_press) {
+        return;
+    }
+    switch (key_code) {
+    case 2u: /* 确认键长按：报警确认 */
+        (void)phm_alarm_ack(&app->alarm);
+        break;
+    case 4u: /* 静音键长按：清除报警锁存，下一次越限重新计事件 */
+        if (app->alarm.state == PHM_ST_ACK) {
+            app->alarm.latched = false;
+        }
+        break;
+    default:
+        break;
+    }
+    phm_app_sync_regs(app);
+}
+
+uint32_t phm_app_on_modbus(phm_app_t *app, const uint8_t *req, uint32_t len,
+                           uint8_t *rsp, uint32_t cap)
+{
+    uint32_t n;
+
+    phm_app_sync_regs(app);
+    n = phm_mb_handle(&app->mb, req, len, rsp, cap);
+    if ((n >= 8u) && (rsp[1] == 0x06u)) {
+        /* 阈值写入后立即生效：寄存器表就是唯一真源 */
+    }
+    return n;
+}

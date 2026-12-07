@@ -1,0 +1,27 @@
+# 构建产物
+build/
+build-*/
+*.uf2
+*.elf
+*.bin
+*.hex
+*.map
+*.o
+*.obj
+
+# Python
+__pycache__/
+*.pyc
+
+# 临时与大文件
+*.tmp
+_tmp_*
+~$*
+
+# 工具链与外部依赖（不纳入版本库）
+/sdk/
+/toolchain/
+
+# 系统文件
+Thumbs.db
+.DS_Store

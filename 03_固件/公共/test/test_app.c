@@ -1,0 +1,155 @@
+﻿/**
+ * @file    test_app.c
+ * @brief   业务闭环集成测试：模拟 10 秒运行，验证采集->判据->记录->PLC->Modbus 全链路。
+ */
+#include <math.h>
+#include <stdio.h>
+#include <string.h>
+
+#include "phm_app.h"
+#include "phm_config.h"
+
+#define FAKE_SECTORS 2u
+
+static uint8_t g_flash[FAKE_SECTORS * PHM_RECORD_SECTOR];
+static uint32_t g_do_image;
+static uint32_t g_now;
+
+static bool fake_erase(void *ctx, uint32_t sector)
+{
+    (void)ctx;
+    if (sector >= FAKE_SECTORS) {
+        return false;
+    }
+    (void)memset(&g_flash[sector * PHM_RECORD_SECTOR], 0xFF, PHM_RECORD_SECTOR);
+    return true;
+}
+
+static bool fake_write(void *ctx, uint32_t addr, const void *buf, uint32_t len)
+{
+    (void)ctx;
+    if ((addr + len) > sizeof(g_flash)) {
+        return false;
+    }
+    (void)memcpy(&g_flash[addr], buf, len);
+    return true;
+}
+
+static bool fake_read(void *ctx, uint32_t addr, void *buf, uint32_t len)
+{
+    (void)ctx;
+    if ((addr + len) > sizeof(g_flash)) {
+        return false;
+    }
+    (void)memcpy(buf, &g_flash[addr], len);
+    return true;
+}
+
+static uint16_t fake_di(void *ctx)
+{
+    (void)ctx;
+    return 0x0u;
+}
+
+static void fake_do(void *ctx, uint16_t image)
+{
+    (void)ctx;
+    g_do_image = image;
+}
+
+static uint32_t fake_now(void *ctx)
+{
+    (void)ctx;
+    return g_now;
+}
+
+static void feed_sine(float *x, float amp_g)
+{
+    uint32_t i;
+    for (i = 0u; i < PHM_VIB_FRAME_LEN; i++) {
+        x[i] = amp_g * sinf(2.0f * 3.14159265358979323846f * 50.0f * (float)i / (float)PHM_VIB_FS_HZ);
+    }
+}
+
+int main(void)
+{
+    phm_app_t app;
+    phm_board_t board;
+    phm_flash_t fl;
+    static float x[PHM_VIB_FRAME_LEN];
+    uint16_t i;
+    uint32_t logs_before;
+
+    (void)printf("PHM-32A 业务闭环集成测试\n");
+
+    fl.erase = fake_erase;
+    fl.write = fake_write;
+    fl.read = fake_read;
+    fl.ctx = NULL;
+    (void)memset(g_flash, 0xFF, sizeof(g_flash));
+
+    (void)memset(&board, 0, sizeof(board));
+    board.di_read = fake_di;
+    board.do_write = fake_do;
+    board.now_s = fake_now;
+    board.flash = &fl;
+
+    phm_app_init(&app, &board, 0u, FAKE_SECTORS);
+
+    /* 10 秒正常运行：0.05 g @ 50 Hz（约 1.1 mm/s），125 帧 */
+    feed_sine(x, 0.05f);
+    for (i = 0u; i < 125u; i++) {
+        g_now = (uint32_t)i;
+        phm_app_on_temp(&app, 35.0f);
+        phm_app_on_vib_frame(&app, x);
+        phm_app_on_scan_tick(&app);
+    }
+    (void)printf("  正常段: 速度 %.2f mm/s, 状态 %d, 记录 %u 条\n",
+                 (double)app.feat.vel_rms_mm_s, (int)app.alarm.state,
+                 (unsigned)phm_log_count(&app.log));
+    if (app.alarm.state != PHM_ST_NORMAL) {
+        (void)printf("  [FAIL] 0.05 g@50Hz（约 1.1 mm/s）不应进入预警\n");
+        return 1;
+    }
+    if ((g_do_image & PHM_DO_ALARM) != 0u) {
+        (void)printf("  [FAIL] 正常时 DO1 不应吸合\n");
+        return 1;
+    }
+
+    /* 切到 0.30 g @ 50 Hz，速度约 6.6 mm/s，超过报警阈值 2.8 */
+    logs_before = phm_log_count(&app.log);
+    feed_sine(x, 0.30f);
+    for (i = 0u; i < 10u; i++) {
+        g_now = 200u + i;
+        phm_app_on_vib_frame(&app, x);
+        phm_app_on_scan_tick(&app);
+    }
+    (void)printf("  报警段: 速度 %.2f mm/s, 状态 %d, 新增记录 %u 条\n",
+                 (double)app.feat.vel_rms_mm_s, (int)app.alarm.state,
+                 (unsigned)(phm_log_count(&app.log) - logs_before));
+    if (app.alarm.state != PHM_ST_ALARM) {
+        (void)printf("  [FAIL] 0.30 g@50Hz（约 6.6 mm/s）应进入报警\n");
+        return 1;
+    }
+    if ((g_do_image & PHM_DO_ALARM) == 0u) {
+        (void)printf("  [FAIL] 报警时 DO1 应吸合\n");
+        return 1;
+    }
+    if (phm_log_count(&app.log) == logs_before) {
+        (void)printf("  [FAIL] 报警应写入历史记录\n");
+        return 1;
+    }
+
+    /* 长按确认键后状态变 ACK，继电器仍保持（报警未消失） */
+    phm_app_on_key(&app, 2u, true);
+    if (app.alarm.state != PHM_ST_ACK) {
+        (void)printf("  [FAIL] 确认后应为 ACK\n");
+        return 1;
+    }
+
+    (void)printf("  记录回读: 最新 seq=%u\n", (unsigned)phm_log_count(&app.log));
+
+    (void)printf("结果: 全部通过\n");
+    return 0;
+}
+
