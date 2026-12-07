@@ -18,6 +18,7 @@
 
 #define C1_VTOR 0x10100000u
 #define C1_ENTRY (*(volatile unsigned int *)(C1_VTOR + 4))
+#define C1_SP    (*(volatile unsigned int *)(C1_VTOR + 0))
 
 #define SIO_BASE 0xD0000000u
 #define SIO_FIFO_WR (*(volatile unsigned int *)(SIO_BASE + 0x54))
@@ -162,12 +163,20 @@ int main(void)
 	/* core 1 runs on the stack reserved inside c1.ld, not on a Zephyr array:
 	 * those two must be the same address or the high-water scan paints a
 	 * region nobody uses and always reports zero. */
-	launch_core1(C1_VTOR, C1_SP_TOP, entry);
-	printk("core1 launched entry=0x%08x sp=0x%08x\n", entry, C1_SP_TOP);
+	unsigned int c1_sp = C1_SP; /* the image declares its own stack top */
+	launch_core1(C1_VTOR, c1_sp, entry);
+	printk("core1 launched entry=0x%08x sp=0x%08x\n", entry, c1_sp);
 
 	while (SH_V_DONE == 0u) {
 		k_msleep(5);
 	}
+
+	/* M4: core 1 is now a FreeRTOS image, so report its scheduler state. */
+	printk("\n[M4] core1 FreeRTOS\n");
+	printk("  whoami=0x%08x ticks=%u seq=%u\n", SH_V_WHOAMI_APP,
+	       SH_V_APP_TICKS, SH_V_APP_SEQ);
+	printk("  heap_free=%u stack_hwm_vib=%u error=0x%08x\n",
+	       SH_V_HEAP_FREE, SH_V_STACK_HWM_VIB, SH_V_ERROR);
 
 	printk("\n[T2] core1 A/B workload, %u iterations\n", SH_V_ITERS);
 	printk("  xip_flash_us=%u\n", SH_V_FLASH_US);

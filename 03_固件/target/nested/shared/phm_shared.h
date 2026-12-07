@@ -61,6 +61,20 @@
 #define SH_V_SNAP_TORN    (*(volatile unsigned int *)(SHARED_BASE + 0xC4))
 #define SH_V_RX_PUSHED    (*(volatile unsigned int *)(SHARED_BASE + 0xC8))
 
+/* --- M4: FreeRTOS-on-core-1 status -----------------------------------
+ * 0xD0 upwards was unused by M0..M3; core 0 reads these to prove that a
+ * second RTOS is actually scheduling tasks on core 1 rather than spinning.
+ */
+#define SH_V_WHOAMI_APP    (*(volatile unsigned int *)(SHARED_BASE + 0xD0))
+#define SH_V_APP_TICKS     (*(volatile unsigned int *)(SHARED_BASE + 0xD4))
+#define SH_V_APP_SEQ       (*(volatile unsigned int *)(SHARED_BASE + 0xD8))
+#define SH_V_HEAP_FREE     (*(volatile unsigned int *)(SHARED_BASE + 0xDC))
+#define SH_V_STACK_HWM_VIB (*(volatile unsigned int *)(SHARED_BASE + 0xE0))
+#define SH_V_ERROR         (*(volatile unsigned int *)(SHARED_BASE + 0xE4))
+#define SH_V_STACK_OVF_NAME (*(volatile unsigned int *)(SHARED_BASE + 0xE8))
+
+#define MAGIC_FREERTOS    0x46524545u  /* "FREE" */
+
 /* --- magic values --------------------------------------------------- */
 #define MAGIC_ALIVE   0xC0DE1234u
 #define MAGIC_CORE1   0x00000001u
