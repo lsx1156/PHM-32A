@@ -1,4 +1,4 @@
-/*
+﻿/*
  * PHM-32A Zephyr kernel self-test.
  *
  * Purpose: prove that Zephyr 4.1 can be built, booted and logged on RP2350.
@@ -32,7 +32,7 @@ int main(void)
 	printk("led=%d\n", led_ok ? 1 : 0);
 
 	while (1) {
-		printk("tick=%u uptime=%u ms\n", (unsigned int)k_uptime_get_32(),
+		printk("uptime=%u ms loop=%u\n", (unsigned int)k_uptime_get_32(),
 		       (unsigned int)n++);
 		if (led_ok) {
 			gpio_pin_toggle_dt(&led);
@@ -42,3 +42,4 @@ int main(void)
 
 	return 0;
 }
+
