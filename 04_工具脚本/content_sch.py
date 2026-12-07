@@ -208,7 +208,8 @@ table(
     ],
     widths=[1.2, 5.5, 2.4, 1.5, 6.6], size=9, align_center={0, 3},
 )
-body("本页连线关系如下。ADXL345 走 SPI0 的第二组引脚：`MISO`=GPIO16、`CS`=GPIO17、`SCK`=GPIO18、`MOSI`=GPIO19、`INT1`=GPIO20。"
+body("本页连线关系如下。ADXL345 接 SPI1，与模拟采集板、MCP2515 共用一条总线："
+     "`SPI1_MISO`=GPIO8、`SPI1_SCK`=GPIO10、`SPI1_MOSI`=GPIO11，`ADXL_CS`=GPIO9、`ADXL_INT`=GPIO14。"
      "SPI 走线总长 ≤50 mm，且不要与 `LCD_SCK` 平行长距离走。")
 body("本页需特别注意以下几处。ADXL345 模块多数是 3.3 V 供电、IO 也是 3.3 V，**不要接 5 V**；"
      "模块上的 `SDO` 在 SPI 模式下是 MISO，不是地址选择。")
@@ -237,7 +238,7 @@ table(
 body("本页连线关系如下。`UART0_TX`=GPIO28、`UART0_RX`=GPIO29、`RS485_DE`=GPIO27；"
      "ADM2483 的逻辑侧电源用 3.3 V、总线侧用隔离 5 V；`GND_ISO` 只在 S5 这一小块铺，"
      "与 `GND` 之间隔离带 ≥8 mm，隔离带下方所有层挖空。"
-     "CAN 侧与 ADXL345 共用 SPI0，`CAN_CS`=GPIO25、`CAN_INT`=GPIO26，"
+     "CAN 侧与 ADXL345 共用 SPI1，`CAN_CS`=GPIO13、`CAN_INT`=GPIO16，"
      "MCP2515 用 8 MHz 晶振，SPI 时钟不超过 10 MHz。")
 body("本页需特别注意以下几处。① `GND_ISO` 绝对不能和 `GND` 在板上任何地方短接（包括测试点）；"
      "② 隔离 DC-DC 的输入输出地必须分开布线，不能“从下面绕过去”；"
