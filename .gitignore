@@ -25,3 +25,6 @@ _tmp_*
 # 系统文件
 Thumbs.db
 .DS_Store
+
+# build logs
+*.log
