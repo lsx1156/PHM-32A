@@ -32,6 +32,11 @@
 /* top of the 8 KB RAM region reserved by c1.ld (0x20076000 + 0x2000) */
 #define C1_SP_TOP 0x20078000u
 
+uint32_t flashlog_scan(uint32_t *last_uptime, uint32_t *last_seq);
+int flashlog_append(uint32_t uptime_s, uint32_t ticks, uint32_t jit_max,
+                    uint32_t jit_min, uint32_t torn, uint32_t err);
+uint32_t flashlog_next_slot(void);
+
 static const struct gpio_dt_spec led = GPIO_DT_SPEC_GET(DT_ALIAS(led0), gpios);
 
 static inline void barrier(void)
@@ -138,6 +143,13 @@ int main(void)
 	unsigned int entry;
 	unsigned int i;
 	unsigned int applied0;
+
+	{
+		uint32_t up0 = 0, sq0 = 0;
+		(void)flashlog_scan(&up0, &sq0);
+		printk("[flog] boot: last_uptime=%u last_seq=%u next_slot=%u\n",
+		       up0, sq0, flashlog_next_slot());
+	}
 
 	/* T3: heap baseline */
 
@@ -414,6 +426,24 @@ int main(void)
 		       SH_SCS_POST(3), SH_SCS_POST(4), SH_SCS_POST(5), SH_SCS_POST(6));
 		printk("[ticks] proc1_ctrl=0x%08x cnt0=%u cnt1=%u\n",
 		       SH_TICKS_CTRL, SH_TICKS_CNT0, SH_TICKS_CNT1);
+		{
+			static uint32_t led_hb;
+			uint32_t now_ms = k_uptime_get_32();
+			if (now_ms - led_hb >= 500u) {
+				led_hb = now_ms;
+				if (led_ok) {
+					(void)gpio_pin_toggle_dt(&led);
+				}
+			}
+		}
+		{
+			static uint32_t last_up;
+			if ((k_uptime_get_32() / 1000u) - last_up >= 120u) {
+				last_up = (k_uptime_get_32() / 1000u);
+				(void)flashlog_append(last_up, SH_V_APP_TICKS, SH_SCHED_MAX,
+						      SH_SCHED_MIN, SH_V_SNAP_TORN, SH_V_ERROR);
+			}
+		}
 		printk("[hb] snap_seen=%u pushed=%u torn=%u ticks=%u runs=%u jit_min=%u jit_max=%u uptime=%u\n",
 		       SH_V_SNAP_SEEN, SH_V_RX_PUSHED, SH_V_SNAP_TORN,
 		       SH_V_APP_TICKS, SH_TASK_RUNS, SH_SCHED_MIN, SH_SCHED_MAX,
