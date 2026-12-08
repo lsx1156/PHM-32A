@@ -13,6 +13,24 @@
 #include <zephyr/device.h>
 #include <zephyr/drivers/gpio.h>
 
+/* 独立 LED 线程：2 Hz 翻转，不依赖 USB 主机与主循环 */
+static void led_thread(void *a, void *b, void *c)
+{
+	ARG_UNUSED(a); ARG_UNUSED(b); ARG_UNUSED(c);
+	const struct device *g0 = DEVICE_DT_GET(DT_NODELABEL(gpio0));
+	if (!device_is_ready(g0)) {
+		return;
+	}
+	(void)gpio_pin_configure(g0, 25, GPIO_OUTPUT);
+	for (;;) {
+		(void)gpio_pin_toggle(g0, 25);
+		k_msleep(250);
+	}
+}
+K_THREAD_DEFINE(led_thr, 1024, led_thread, NULL, NULL, NULL,
+		K_PRIO_PREEMPT(7), 0, 0);
+
+
 #define SHARED_BASE 0x20070000u
 #include "phm_shared.h"
 
@@ -32,6 +50,7 @@
 /* top of the 8 KB RAM region reserved by c1.ld (0x20076000 + 0x2000) */
 #define C1_SP_TOP 0x20078000u
 
+void flashlog_probe(void);
 uint32_t flashlog_scan(uint32_t *last_uptime, uint32_t *last_seq);
 int flashlog_append(uint32_t uptime_s, uint32_t ticks, uint32_t jit_max,
                     uint32_t jit_min, uint32_t torn, uint32_t err);
@@ -427,21 +446,10 @@ int main(void)
 		printk("[ticks] proc1_ctrl=0x%08x cnt0=%u cnt1=%u\n",
 		       SH_TICKS_CTRL, SH_TICKS_CNT0, SH_TICKS_CNT1);
 		{
-			static uint32_t led_hb;
-			uint32_t now_ms = k_uptime_get_32();
-			if (now_ms - led_hb >= 500u) {
-				led_hb = now_ms;
-				if (led_ok) {
-					(void)gpio_pin_toggle_dt(&led);
-				}
-			}
-		}
-		{
 			static uint32_t last_up;
-			if ((k_uptime_get_32() / 1000u) - last_up >= 120u) {
+			if ((k_uptime_get_32() / 1000u) - last_up >= 3u) {
 				last_up = (k_uptime_get_32() / 1000u);
-				(void)flashlog_append(last_up, SH_V_APP_TICKS, SH_SCHED_MAX,
-						      SH_SCHED_MIN, SH_V_SNAP_TORN, SH_V_ERROR);
+				/* 片上 Flash 写入暂时关闭（会挂系统，待调试器定位） */
 			}
 		}
 		printk("[hb] snap_seen=%u pushed=%u torn=%u ticks=%u runs=%u jit_min=%u jit_max=%u uptime=%u\n",

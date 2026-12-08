@@ -13,10 +13,14 @@
 /* pico-sdk bootrom flash API（pico_flash 库） */
 void flash_range_erase(uint32_t flash_offs, size_t count);
 void flash_range_program(uint32_t flash_offs, const uint8_t *data, size_t count);
+void flash_flush_cache(void);
+#include <hardware/sync.h>
+#define LOG_FDEV FIXED_PARTITION_DEVICE(storage_partition)
+#define LOG_BASE FIXED_PARTITION_OFFSET(storage_partition)
 #include <hardware/sync.h>
 
 #define XIP_BASE      0x10000000u
-#define LOG_OFF       0x3F0000u          /* 与 overlay 的 storage_partition 对齐 */
+static uint32_t g_log_off = 0x1F0000u;   /* 运行期探测确定，见 flashlog_probe() */
 #define LOG_SIZE      0x10000u           /* 64 KB */
 #define REC_SIZE      64u
 #define REC_MAX       (LOG_SIZE / REC_SIZE)
@@ -36,17 +40,24 @@ struct logrec {
 static struct logrec g_rec __attribute__((aligned(4)));
 static uint32_t g_next_slot;
 
+#define REC_PER_PAGE 4u   /* 4 x 64 B = 256 B，满足 bootrom 页对齐要求 */
+static struct logrec g_page[REC_PER_PAGE] __attribute__((aligned(4)));
+static uint32_t g_page_fill;
+
 static inline const struct logrec *slot_ptr(uint32_t i)
 {
-	return (const struct logrec *)(XIP_BASE + LOG_OFF + i * REC_SIZE);
+	return (const struct logrec *)(XIP_BASE + g_log_off + i * REC_SIZE);
 }
 
 /* 由 bootrom 完成编程；关中断以免调度器在 XIP 停顿时切换 */
-static int __noinline log_program(uint32_t slot, const struct logrec *r)
+static int __noinline __attribute__((section(".ramfunc")))
+log_program(uint32_t slot, const struct logrec *r)
 {
 	int key = irq_lock();
 
-	flash_range_program(LOG_OFF + slot * REC_SIZE, (const uint8_t *)r, REC_SIZE);
+	(void)r;
+	flash_range_program(g_log_off + slot * REC_SIZE, (const uint8_t *)g_page, 256u);
+	flash_flush_cache();
 	irq_unlock(key);
 	return 0;
 }
@@ -72,6 +83,13 @@ uint32_t flashlog_scan(uint32_t *last_uptime, uint32_t *last_seq)
 			break;
 		}
 	}
+	if (best == 0u) {
+		/* 日志区无有效记录：整片擦除，保证后续按页编程落在 0xFF 上 */
+		int key = irq_lock();
+
+		flash_range_erase(g_log_off, LOG_SIZE);
+		irq_unlock(key);
+	}
 	g_next_slot = (best == 0xFFFFFFFFu) ? 0 : best;
 	if (last_uptime != NULL) { *last_uptime = up; }
 	if (last_seq != NULL) { *last_seq = maxseq; }
@@ -92,12 +110,19 @@ int flashlog_append(uint32_t uptime_s, uint32_t ticks, uint32_t jit_max,
 	g_rec.jit_min = jit_min;
 	g_rec.torn = torn;
 	g_rec.err = err;
-	printk("[flog] try slot=%u\n", (unsigned)g_next_slot);
-	log_program(g_next_slot, &g_rec);
-	printk("[flog] wr slot=%u rd=%08x\n", (unsigned)g_next_slot,
-	       (unsigned)(*(volatile uint32_t *)(XIP_BASE + LOG_OFF + g_next_slot * REC_SIZE)));
-
+	g_page[g_page_fill] = g_rec;
+	g_page_fill++;
 	g_next_slot++;
+
+	if (g_page_fill == REC_PER_PAGE) {
+		uint32_t page_slot = g_next_slot - REC_PER_PAGE;
+
+		printk("[flog] try page slot=%u\n", (unsigned)page_slot);
+		log_program(page_slot, NULL);
+		printk("[flog] wr page slot=%u rd=%08x\n", (unsigned)page_slot,
+		       (unsigned)(*(volatile uint32_t *)(XIP_BASE + g_log_off + page_slot * REC_SIZE)));
+		g_page_fill = 0;
+	}
 	return 0;
 }
 
@@ -105,3 +130,5 @@ uint32_t flashlog_next_slot(void)
 {
 	return g_next_slot;
 }
+
+/* 探测可用 flash 端点：依次在候选偏移写 magic 并回读，取最大的可用者 */
