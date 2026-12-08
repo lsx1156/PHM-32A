@@ -184,12 +184,22 @@ int main(void)
 	printk("\n[M4] core1 FreeRTOS\n");
 	printk("  whoami=0x%08x ticks=%u seq=%u\n", SH_V_WHOAMI_APP,
 	       SH_V_APP_TICKS, SH_V_APP_SEQ);
+	printk("  hook_ticks=%u switches=%u cur_tcb=0x%08x\n",
+	       SH_V_TICKS, SH_V_SWITCHES, SH_V_TCB);
+	printk("  flash_svc=0x%08x c1_build=0x%08x\n",
+	       *(volatile unsigned int *)(0x10100000u + 44u), SH_STACK_MIN);
 	printk("  heap_free=%u stack_hwm_vib=%u error=0x%08x\n",
 	       SH_V_HEAP_FREE, SH_V_STACK_HWM_VIB, SH_V_ERROR);
 	if (SH_V_ERROR != 0u) {
 		printk("  cfsr=0x%08x hfsr=0x%08x exc_ret=0x%08x fault_pc=0x%08x\n",
 		       SH_V_CFSR, SH_V_HFSR, SH_V_EXC_RET, SH_V_FAULT_PC);
 	}
+
+	printk("\n[M5] core1 scheduler\n");
+	printk("  whoami=0x%08x ticks=%u seq=%u runs=%u\n", SH_V_WHOAMI_APP,
+	       SH_V_APP_TICKS, SH_V_APP_SEQ, SH_TASK_RUNS);
+	printk("  jitter_us min=%u max=%u last=%u stack_min=0x%08x\n", SH_SCHED_MIN,
+	       SH_SCHED_MAX, SH_SCHED_LAST, SH_STACK_MIN);
 
 	printk("\n[T2] core1 A/B workload, %u iterations\n", SH_V_ITERS);
 	printk("  xip_flash_us=%u\n", SH_V_FLASH_US);
@@ -385,10 +395,27 @@ int main(void)
 	/* Keep the counters visible: the host may attach after the summary has
 	 * already gone out, and a one-shot print cannot be recovered without
 	 * reflashing. One line every 2 s costs nothing. */
+	/* 把 core1 调度器不动的原因摊开：SysTick 有没有被武装、PendSV 有没有挂起、
+	 * SysTick 与 PendSV 的优先级是否被 BASEPRI 挡住。这些是 SCS 寄存器，
+	 * core0 处于 Secure 态可以直接读。 */
 	for (;;) {
 		k_msleep(2000);
-		printk("[hb] snap_seen=%u pushed=%u torn=%u uptime=%u\n",
+		printk("[scs] csr=0x%08x rvr=%u cvr=%u icsr=0x%08x shpr3=0x%08x primask=%u basepri=%u\n",
+		       (unsigned int)SysTick->CTRL, (unsigned int)SysTick->LOAD,
+		       (unsigned int)SysTick->VAL, (unsigned int)SCB->ICSR,
+		       (unsigned int)(*(volatile uint32_t *)0xE000ED20u),
+		       (unsigned int)__get_PRIMASK(), (unsigned int)__get_BASEPRI());
+		printk("[scs1] pre  csr=0x%08x rvr=%u cvr=%u icsr=0x%08x shpr3=0x%08x pri=%u/%u\n",
+		       SH_SCS_PRE(0), SH_SCS_PRE(1), SH_SCS_PRE(2),
+		       SH_SCS_PRE(3), SH_SCS_PRE(4), SH_SCS_PRE(5), SH_SCS_PRE(6));
+		printk("[scs1] post csr=0x%08x rvr=%u cvr=%u icsr=0x%08x shpr3=0x%08x pri=%u/%u\n",
+		       SH_SCS_POST(0), SH_SCS_POST(1), SH_SCS_POST(2),
+		       SH_SCS_POST(3), SH_SCS_POST(4), SH_SCS_POST(5), SH_SCS_POST(6));
+		printk("[ticks] proc1_ctrl=0x%08x cnt0=%u cnt1=%u\n",
+		       SH_TICKS_CTRL, SH_TICKS_CNT0, SH_TICKS_CNT1);
+		printk("[hb] snap_seen=%u pushed=%u torn=%u ticks=%u runs=%u jit_min=%u jit_max=%u uptime=%u\n",
 		       SH_V_SNAP_SEEN, SH_V_RX_PUSHED, SH_V_SNAP_TORN,
+		       SH_V_APP_TICKS, SH_TASK_RUNS, SH_SCHED_MIN, SH_SCHED_MAX,
 		       (unsigned int)k_uptime_get_32());
 	}
 	return 0;

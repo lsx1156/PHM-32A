@@ -34,6 +34,8 @@
 #define SH_V_RAMCOPY  (*(volatile unsigned int *)(SHARED_BASE + 0x3C))
 #define SH_STACK_HWM  (*(volatile unsigned int *)(SHARED_BASE + 0x40))
 #define SH_V_DONE     (*(volatile unsigned int *)(SHARED_BASE + 0x44))
+#define SH_V_TICKS    (*(volatile unsigned int *)(SHARED_BASE + 0x48))
+#define SH_V_SWITCHES (*(volatile unsigned int *)(SHARED_BASE + 0x4C))
 
 /* --- M3 feature snapshot, Core 0 -> Core 1, double buffered ---------
  * Writer: seq = seq + 1 (odd, "writing"), copy payload, seq = seq + 1
@@ -65,6 +67,7 @@
  * 0xD0 upwards was unused by M0..M3; core 0 reads these to prove that a
  * second RTOS is actually scheduling tasks on core 1 rather than spinning.
  */
+#define SH_V_TCB           (*(volatile unsigned int *)(SHARED_BASE + 0x9C))
 #define SH_V_WHOAMI_APP    (*(volatile unsigned int *)(SHARED_BASE + 0xD0))
 #define SH_V_APP_TICKS     (*(volatile unsigned int *)(SHARED_BASE + 0xD4))
 #define SH_V_APP_SEQ       (*(volatile unsigned int *)(SHARED_BASE + 0xD8))
@@ -87,6 +90,28 @@
 #define STAGE_SCHED      4u  /* about to start the scheduler */
 #define STAGE_RUNNING    5u  /* a task has been scheduled */
 #define STAGE_FAULT      0xEEu
+
+/* --- M5: core-1 micro-scheduler --------------------------------------
+ * The C' variant puts a scheduler we own on core 1 instead of a second
+ * RTOS. These fields let core 0 judge it without any trust: tick counter,
+ * dispatch jitter of the 10 ms task, deepest stack word, task runs.
+ */
+#define SH_SCHED_MIN   (*(volatile unsigned int *)(SHARED_BASE + 0x100))
+#define SH_SCHED_MAX   (*(volatile unsigned int *)(SHARED_BASE + 0x104))
+#define SH_SCHED_LAST  (*(volatile unsigned int *)(SHARED_BASE + 0x108))
+#define SH_STACK_MIN   (*(volatile unsigned int *)(SHARED_BASE + 0x10C))
+#define SH_TASK_RUNS   (*(volatile unsigned int *)(SHARED_BASE + 0x110))
+
+/* core1 侧 SCS 快照（core0 读不到另一核的 SysTick，只能由 core1 自己读出来）。
+ * pre = vTaskStartScheduler() 之前，post = 第一个任务真正跑起来之后。
+ * 顺序: CSR, RVR, CVR, ICSR, SHPR3, PRIMASK, BASEPRI */
+#define SH_SCS_PRE(i)  (*(volatile unsigned int *)(SHARED_BASE + 0x114 + ((i) * 4u)))
+#define SH_SCS_POST(i) (*(volatile unsigned int *)(SHARED_BASE + 0x130 + ((i) * 4u)))
+/* RP2350 TICKS：核 1 的 tick 生成器状态。RUNNING 位为 1 表示参考时钟在跑。 */
+#define SH_TICKS_CTRL  (*(volatile unsigned int *)(SHARED_BASE + 0x148))
+#define SH_TICKS_CNT0  (*(volatile unsigned int *)(SHARED_BASE + 0x14C))
+#define SH_TICKS_CNT1  (*(volatile unsigned int *)(SHARED_BASE + 0x150))
+#define MAGIC_SCHED    0x53434844u  /* "SCHD" */
 
 #define MAGIC_FREERTOS    0x46524545u  /* "FREE" */
 
