@@ -1,4 +1,4 @@
-/*
+﻿/*
  * PHM-32A nested kernel, M4: FreeRTOS on core 1 (single core, no MPU).
  *
  * Core 0 runs Zephyr and starts this image with the SIO FIFO handshake:
@@ -23,6 +23,22 @@ extern uint32_t __stack_top[];
 #define SH ((volatile uint32_t *)SHARED_BASE)
 
 static volatile uint32_t g_ticks_hi;
+static TickType_t g_vib_last;
+volatile unsigned int g_sw_count;
+void * volatile g_cur_tcb;
+
+static void scs_snapshot(volatile unsigned int *dst);
+
+/* ---- 1 MHz 自由运行计数器（TIMER0.TIMELR），用于 µs 级抖动 ---------- */
+#define TIMER0_BASE 0x400B0000u
+static inline uint32_t now_us(void)
+{
+    return *(volatile uint32_t *)(TIMER0_BASE + 0x28u); /* TIMELR */
+}
+
+
+#define TICKS_REG(off) (*(volatile uint32_t *)(0x40108000u + (off)))
+static void c1_tick_enable(void);
 
 /* ---- a real task: heartbeat + command pump ---------------------------- */
 
@@ -30,24 +46,65 @@ static void task_vib(void *arg)
 {
     (void)arg;
     uint32_t seq = 0;
+    uint32_t next = now_us();
 
     for (;;) {
+        /* 10 ms 周期由 vTaskDelayUntil 保证，抖动由 TIMELR 量出来 */
+        uint32_t t0 = now_us();
+        int32_t  d  = (int32_t)(t0 - next);
+        if (d != 0) {
+            uint32_t ad = (uint32_t)(d > 0 ? d : -d);
+            if (SH_SCHED_MAX == 0u || ad > SH_SCHED_MAX) { SH_SCHED_MAX = ad; }
+            if (SH_SCHED_MIN == 0u || ad < SH_SCHED_MIN) { SH_SCHED_MIN = ad; }
+            SH_SCHED_LAST = ad;
+        }
+        next += 10000u;
+
         SH_V_APP_TICKS += 1u;
-        SH_V_APP_SEQ = seq++;
         if (seq == 0u) {
-            /* First pass through a scheduled task: the scheduler is alive. */
             SH_V_STAGE = STAGE_RUNNING;
             SH_V_DONE = 1u;
+            scs_snapshot(&SH_SCS_POST(0));
         }
+        SH_V_APP_SEQ = seq++;
 
-        /* Do some deterministic work so the stack high-water mark is real. */
-        volatile uint32_t acc = 0;
-        for (uint32_t i = 0; i < 64u; i++) {
-            acc += i;
+        /* 读核 0 的双缓冲快照（seqlock），读到撕裂就重试并计数 */
+        uint32_t s1, s2;
+        int32_t  v0 = 0, v1 = 0;
+        do {
+            s1 = SH_SNAP_SEQ;
+            if (s1 & 1u) { continue; }
+            v0 = SH_SNAP(0);
+            v1 = SH_SNAP(1);
+            s2 = SH_SNAP_SEQ;
+        } while (s1 != s2 || (s2 & 1u));
+        SH_V_SNAP_SEEN += 1u;
+
+        /* 反向环：把“我看到的快照序号 + 一个特征值”送回核 0 */
+        uint32_t h = SH_RX_HEAD;
+        SH_RX_SEQ(h) = seq;
+        SH_RX_VAL(h) = (uint32_t)(v0 + v1);
+        __asm volatile("dmb sy" ::: "memory");
+        SH_RX_HEAD = h + 1u;
+        SH_V_RX_PUSHED += 1u;
+        SH_TASK_RUNS += 1u;
+
+        vTaskDelayUntil(&g_vib_last, pdMS_TO_TICKS(10));
+    }
+}
+
+static void task_cmd(void *arg)
+{
+    (void)arg;
+    for (;;) {
+        uint32_t t = SH_CMD_TAIL;
+        if (t != SH_CMD_HEAD) {
+            uint32_t cmd = SH_CMD_SLOT(t);
+            SH_CMD_TAIL = t + 1u;
+            SH_APPLIED += 1u;
+            SH_SPIN += (cmd & 0xFFu);
         }
-        (void)acc;
-
-        vTaskDelay(pdMS_TO_TICKS(10));
+        vTaskDelay(pdMS_TO_TICKS(2));
     }
 }
 
@@ -63,6 +120,13 @@ static void task_stats(void *arg)
 }
 
 /* ---- hooks ------------------------------------------------------------ */
+void vApplicationTickHook(void)
+{
+    SH_V_TICKS += 1u;
+    SH_V_SWITCHES = g_sw_count;
+    SH_V_TCB = (unsigned int)g_cur_tcb;
+}
+
 void vAssertCalled(const char *file, int line)
 {
     (void)file;
@@ -97,6 +161,42 @@ void vApplicationStackOverflowHook(TaskHandle_t pxTask, char *pcTaskName)
     }
 }
 
+
+
+/* ---- RP2350 TICKS: 打开核 1 的 tick 生成器 ---------------------------- */
+static void c1_tick_enable(void)
+{
+    /* PROC1_CYCLES: clk_sys(150 MHz) / 150 = 1 MHz 参考 */
+    TICKS_REG(0x10u) = 149u;
+    /* PROC1_CTRL: bit0 ENABLE，bit1 RUNNING 为只读 */
+    TICKS_REG(0x0Cu) = TICKS_REG(0x0Cu) | 1u;
+
+    SH_TICKS_CTRL = TICKS_REG(0x0Cu);
+    SH_TICKS_CNT0 = TICKS_REG(0x14u);
+}
+
+/* ---- SCS probe -------------------------------------------------------- */
+static void scs_snapshot(volatile unsigned int *dst)
+{
+    uint32_t csr, rvr, cvr, icsr, shpr3, primask, basepri;
+
+    __asm volatile("mrs %0, primask" : "=r"(primask));
+    __asm volatile("mrs %0, basepri" : "=r"(basepri));
+    csr   = *(volatile uint32_t *)0xE000E010u; /* SYST_CSR  */
+    rvr   = *(volatile uint32_t *)0xE000E014u; /* SYST_RVR  */
+    cvr   = *(volatile uint32_t *)0xE000E018u; /* SYST_CVR  */
+    icsr  = *(volatile uint32_t *)0xE000ED04u; /* ICSR      */
+    shpr3 = *(volatile uint32_t *)0xE000ED20u; /* SHPR3     */
+
+    dst[0] = csr;
+    dst[1] = rvr;
+    dst[2] = cvr;
+    dst[3] = icsr;
+    dst[4] = shpr3;
+    dst[5] = primask;
+    dst[6] = basepri;
+}
+
 /* ---- entry ------------------------------------------------------------ */
 static void c1_main(void)
 {
@@ -105,9 +205,13 @@ static void c1_main(void)
     SH_V_APP_TICKS = 0;
     SH_V_ERROR = 0;
 
+    scs_snapshot(&SH_SCS_PRE(0));
+    c1_tick_enable();
+
     BaseType_t ok = pdPASS;
 
     ok &= xTaskCreate(task_vib, "vib", 256, NULL, 2, NULL);
+    ok &= xTaskCreate(task_cmd, "cmd", 256, NULL, 3, NULL);
     ok &= xTaskCreate(task_stats, "stats", 256, NULL, 1, NULL);
 
     SH_V_STAGE = STAGE_TASKS;
@@ -132,10 +236,13 @@ static void c1_main(void)
     }
 }
 
+/* The RP2350 port exports SDK-style handler names, not the CMSIS ones. */
+
 extern void (*const c1_vectors[16])(void);
 
 void c1_reset_handler(void)
 {
+    SH_STACK_MIN = 0x4D490001u;   /* build id: M4 + vector fix */
     SH_V_STAGE = STAGE_RESET;
 
     /* Core 1 arrives here straight from the bootrom handshake, so none of the
@@ -224,3 +331,4 @@ void (*const c1_vectors[16])(void) = {
     PendSV_Handler,              /* 14 PendSV */
     SysTick_Handler,             /* 15 SysTick */
 };
+
