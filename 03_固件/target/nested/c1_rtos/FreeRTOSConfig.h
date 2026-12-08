@@ -1,4 +1,4 @@
-#ifndef FREERTOS_CONFIG_H
+﻿#ifndef FREERTOS_CONFIG_H
 #define FREERTOS_CONFIG_H
 
 /* Core 1 runs FreeRTOS as a slave: single core, no MPU, no TrustZone. */
@@ -6,7 +6,7 @@
 #define configUSE_CORE_AFFINITY 0
 #define configENABLE_MPU 0
 #define configENABLE_TRUSTZONE 0
-#define configRUN_FREERTOS_SECURE_ONLY 0
+#define configRUN_FREERTOS_SECURE_ONLY 1
 #define configENABLE_FPU 0
 #define configENABLE_MVE 0
 
@@ -38,7 +38,7 @@
 #define configCHECK_FOR_STACK_OVERFLOW 2
 
 #define configCPU_CLOCK_HZ 150000000
-#define configSYSTICK_CLOCK_HZ configCPU_CLOCK_HZ
+/* 不定义 configSYSTICK_CLOCK_HZ：让端口走处理器时钟（CLKSOURCE=1） */
 #define configKERNEL_INTERRUPT_PRIORITY 255
 #define configMAX_SYSCALL_INTERRUPT_PRIORITY 16
 
@@ -53,7 +53,10 @@
 #define INCLUDE_xTimerPendFunctionCall 1
 
 #define configUSE_IDLE_HOOK 0
-#define configUSE_TICK_HOOK 0
+#define configUSE_TICK_HOOK 1
+extern volatile unsigned int g_sw_count;
+extern void * volatile g_cur_tcb;
+#define traceTASK_SWITCHED_IN() do { g_sw_count++; g_cur_tcb = (void *)pxCurrentTCB; } while (0)
 
 /* Hook prototypes for malloc-failed and stack-overflow come from the kernel
  * headers (TaskHandle_t); only the assert hook is ours. */
@@ -67,3 +70,5 @@ void vAssertCalled(const char *file, int line);
     } while (0)
 
 #endif /* FREERTOS_CONFIG_H */
+
+
