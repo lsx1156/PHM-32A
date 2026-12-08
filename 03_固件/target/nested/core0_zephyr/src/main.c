@@ -156,6 +156,49 @@ static int max_blocks(size_t sz)
 }
 
 
+/* BENCH-1: representative PLC workload for cross-platform comparison */
+static volatile uint32_t b_in = 0xA5A5A5A5u, b_out = 0u, b_prev = 0u;
+static volatile int32_t b_acc = 0;
+
+static inline void bench_rung(uint32_t mask, uint32_t set)
+{
+	uint32_t latch = (b_out & mask) | (b_in & set);
+	uint32_t edge = latch & ~b_prev;
+	b_prev = latch;
+	b_out = (b_out & ~mask) | (latch & mask) | edge;
+}
+
+static void bench1_run(void)
+{
+	int rep, i;
+	uint32_t t0, t1, cyc, us;
+
+	for (i = 0; i < 1000; i++) {
+		bench_rung(1u << (i & 15), 1u << ((i >> 4) & 15));
+	}
+	t0 = k_cycle_get_32();
+	for (rep = 0; rep < 10; rep++) {
+		for (i = 0; i < 1000; i++) {
+			bench_rung(1u << (i & 15), 1u << ((i >> 4) & 15));
+		}
+		for (i = 0; i < 200; i++) {
+			int32_t v = b_acc + (int32_t)(i * 37);
+			v = (v > 100000) ? (v - 100000) : v;
+			b_acc = v;
+		}
+		{
+			int32_t err = 1000 - b_acc / 100;
+			int32_t pp = err * 3;
+			b_acc = (b_acc + err / 8 + pp) / 2;
+		}
+	}
+	t1 = k_cycle_get_32();
+	cyc = t1 - t0;
+	us = cyc / 150u;
+	printk("[bench] reps=10 rungs=1000 ints=200 pid=1 us=%u per_scan_us=%u\n",
+	       us, us / 10u);
+}
+
 int main(void)
 {
 	bool led_ok = false;
@@ -169,6 +212,8 @@ int main(void)
 		printk("[flog] boot: last_uptime=%u last_seq=%u next_slot=%u\n",
 		       up0, sq0, flashlog_next_slot());
 	}
+
+	bench1_run();
 
 	/* T3: heap baseline */
 
