@@ -16,3 +16,21 @@
 		compatible = "zephyr,cdc-acm-uart";
 	};
 };
+
+/* ---- Flash：QMI 控制器使能，flash0 扩到 16 MB，尾部划 64 KB 作日志区 ---- */
+&qmi {
+	status = "okay";
+};
+
+&flash0 {
+	reg = <0x10000000 DT_SIZE_M(16)>;
+	partitions {
+		compatible = "fixed-partitions";
+		#address-cells = <1>;
+		#size-cells = <1>;
+		storage_partition: partition@ff0000 {
+			label = "storage";
+			reg = <0xff0000 DT_SIZE_K(64)>;
+		};
+	};
+};

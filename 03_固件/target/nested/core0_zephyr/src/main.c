@@ -131,6 +131,7 @@ static int max_blocks(size_t sz)
 	return n;
 }
 
+
 int main(void)
 {
 	bool led_ok = false;
