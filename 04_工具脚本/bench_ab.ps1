@@ -1,12 +1,20 @@
-# bench_ab.ps1 -- flash AB image, capture two bench lines, delegate report to python
-# IMPORTANT: keep this file ASCII-only (PowerShell 5.1 reads non-ASCII as ANSI and fails).
+# bench_ab.ps1 -- flash AB image, capture two bench lines, delegate report to python.
+# Keep this file ASCII-only: PowerShell 5.1 reads -File content as ANSI.
 param(
-    [int]$Hours = 9,
-    [string]$Uf2 = '<REPO>\03_固件\target\nested\phm_bench_ab.uf2'
+    [int]$Hours = 9
 )
 $ErrorActionPreference = 'Continue'
+
+# Resolve paths without embedding non-ASCII literals:
+$scriptDir = $PSScriptRoot                                  # ...\04_xxxx
+$root = Split-Path -Parent $scriptDir                      # ...\END
+$dir03 = (Get-ChildItem -Path $root -Directory | Where-Object { $_.Name -like '03_*' } | Select-Object -First 1).FullName
+$uf2 = Join-Path $dir03 'target\nested\phm_bench_ab.uf2'
+$flash = Join-Path $scriptDir 'flash_target.py'
+$report = Join-Path $scriptDir 'bench_result.py'
 $py = '<USER>\AppData\Local\Programs\Python\Python312\python.exe'
-$root = '<REPO>'
+Write-Output "uf2=$uf2"
+Write-Output "py=$py"
 
 Write-Output "waiting for RP2350 BOOTSEL volume (max $Hours h) ..."
 $deadline = (Get-Date).AddHours($Hours)
@@ -21,7 +29,7 @@ while ((Get-Date) -lt $deadline) {
 if (-not $ok) { Write-Output 'TIMEOUT: no BOOTSEL'; exit 4 }
 
 Write-Output 'BOOTSEL found, flashing ...'
-& $py (Join-Path $root '04_工具脚本\flash_target.py') $Uf2
+& $py $flash $uf2
 $rc = $LASTEXITCODE
 Write-Output "flash exit=$rc"
 if ($rc -ne 0) { exit 5 }
@@ -53,5 +61,5 @@ $b2 = ($buf -split "`n" | Where-Object { $_ -match '\[bench2\] reps' } | Select-
 Write-Output "orig: $b1"
 Write-Output "opt : $b2"
 
-& $py (Join-Path $root '04_工具脚本\bench_result.py') $b1 $b2
+& $py $report $b1 $b2
 Write-Output "report exit=$LASTEXITCODE"
