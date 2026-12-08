@@ -199,6 +199,44 @@ static void bench1_run(void)
 	       us, us / 10u);
 }
 
+/* BENCH-1 optimized: locals + no volatile + same workload + checksum */
+static void bench2_run(void)
+{
+	uint32_t in = 0xA5A5A5A5u, out = 0u, prev = 0u;
+	int32_t acc = 0;
+	uint32_t t0, t1, cyc, us;
+	int rep, i;
+
+	t0 = k_cycle_get_32();
+	for (rep = 0; rep < 10; rep++) {
+		for (i = 0; i < 1000; i++) {
+			uint32_t mask = 1u << (i & 15);
+			uint32_t set = 1u << ((i >> 4) & 15);
+			uint32_t latch = (out & mask) | (in & set);
+			uint32_t edge = latch & ~prev;
+			prev = latch;
+			out = (out & ~mask) | (latch & mask) | edge;
+		}
+		for (i = 0; i < 200; i++) {
+			int32_t v = acc + i * 37;
+			if (v > 100000) {
+				v -= 100000;
+			}
+			acc = v;
+		}
+		{
+			int32_t err = 1000 - acc / 100;
+			int32_t pp = err * 3;
+			acc = (acc + err / 8 + pp) / 2;
+		}
+	}
+	t1 = k_cycle_get_32();
+	cyc = t1 - t0;
+	us = cyc / 150u;
+	printk("[bench2] reps=10 rungs=1000 ints=200 pid=1 us=%u per_scan_us=%u chk=%u\n",
+	       us, us / 10u, (unsigned int)(out ^ (uint32_t)acc));
+}
+
 int main(void)
 {
 	bool led_ok = false;
@@ -214,6 +252,7 @@ int main(void)
 	}
 
 	bench1_run();
+	bench2_run();
 
 	/* T3: heap baseline */
 
