@@ -60,6 +60,9 @@ static void task_vib(void *arg)
         }
         next += 10000u;
 
+        /* 预热 200 拍后清零抖动统计，把启动瞬态挡在外面 */
+        if (seq == 20u) { SH_SCHED_MIN = 0u; SH_SCHED_MAX = 0u; }
+
         SH_V_APP_TICKS += 1u;
         if (seq == 0u) {
             SH_V_STAGE = STAGE_RUNNING;
