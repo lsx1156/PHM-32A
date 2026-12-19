@@ -277,13 +277,24 @@ int flashparam_save(const int32_t *vals, uint32_t seq)
 		target = (a->seq <= b->seq) ? 0u : 1u;
 	}
 
+	/* 时序探针：把 24 ms 停顿拆开看是哪一段（wait_ack / erase / program） */
+	uint32_t t0 = k_cycle_get_32();
 	flash_busy_begin();
+	uint32_t t1 = k_cycle_get_32();
 	key = irq_lock();
 	flash_range_erase(LOG_BASE + PARAM_OFF + target * SECTOR_SIZE, SECTOR_SIZE);
+	uint32_t t2 = k_cycle_get_32();
 	flash_range_program(LOG_BASE + PARAM_OFF + target * SECTOR_SIZE, (const uint8_t *)&blk, 256u);
+	uint32_t t3 = k_cycle_get_32();
 	flash_flush_cache();
+	uint32_t t4 = k_cycle_get_32();
 	irq_unlock(key);
 	flash_busy_end();
+	uint32_t t5 = k_cycle_get_32();
+	printk("[param-t] wait_ack=%u erase=%u prog=%u flush=%u end=%u total=%u us\n",
+	       k_cyc_to_us_floor32(t1 - t0), k_cyc_to_us_floor32(t2 - t1),
+	       k_cyc_to_us_floor32(t3 - t2), k_cyc_to_us_floor32(t4 - t3),
+	       k_cyc_to_us_floor32(t5 - t4), k_cyc_to_us_floor32(t5 - t0));
 
 	return 0;
 }
