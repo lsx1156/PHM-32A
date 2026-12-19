@@ -24,7 +24,7 @@ ROOT = r"<REPO>\01_文档"
 OUTS = {
     "kernel": (os.path.join(ROOT, r"02_内核\PHM-32A_内核选型论证_Zephyr与FreeRTOS_V1.0_20251206.docx"),
                "PHM-32A 设备状态监测与故障预警终端　内核选型论证"),
-    "sch": (os.path.join(ROOT, r"03_原理图\PHM-32A_原理图设计说明书_V1.1_20251207.docx"),
+    "sch": (os.path.join(ROOT, r"03_原理图\PHM-32A_原理图设计说明书_V1.2_20251220.docx"),
             "PHM-32A 设备状态监测与故障预警终端　原理图设计说明书"),
 }
 
@@ -34,7 +34,7 @@ def make(kind):
     head = io.open(ARCH, encoding="utf-8").read().split(MARK)[0]
     out_path, header_text = OUTS[kind]
     head = re.sub(r'OUT = r"[^"]+"', lambda m: 'OUT = r"%s"' % out_path, head)
-    sch_v11 = head.replace(r'hp.add_run("\tv1.0")', r'hp.add_run("\tv1.1")')
+    sch_v11 = head.replace(r'hp.add_run("\tv1.0")', r'hp.add_run("\tv1.2")')
     if kind == "sch":
         head = sch_v11
 
@@ -79,5 +79,5 @@ def build_spec():
 
 if __name__ == "__main__":
     for name, fn in (("规范 V0.3", build_spec), ("双核架构 V1.0", build_arch),
-                     ("内核选型 V1.0", build_kernel), ("原理图说明书 V1.1", build_sch)):
+                     ("内核选型 V1.0", build_kernel), ("原理图说明书 V1.2", build_sch)):
         run(name, fn)
