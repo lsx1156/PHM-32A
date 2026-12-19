@@ -106,7 +106,7 @@
 | 架构设计规范 V0.2 | `gen_spec_docx_part2.py`（+part1 helper） | `01_文档\00_规范\` |
 | 双核架构与可行性论证 V1.0 | `gen_arch_docx.py` | `01_文档\02_内核\` |
 | 内核选型论证 V1.0 | helper 头 + `content_kernel.py` | `01_文档\02_内核\` |
-| 原理图设计说明书 V1.2 | helper 头 + `content_sch.py` | `01_文档\03_原理图\` |
+| 原理图设计说明书 V1.3 | helper 头 + `content_sch.py` | `01_文档\03_原理图\` |
 
 插图由 `fig_arch.py`、`fig_kernel.py` 生成到 `figs\`，文档里按文件名引用。
 带目录的文档打开后按 `Ctrl+A` → `F9` 更新页码。
@@ -147,7 +147,7 @@
 ## 8. 工程约定
 
 - **立创 EDA 工程**：`02_硬件\PCB\PHM-32A\PHM-32A.eprj3` 是主控板 `PHM-32A-MB` 的唯一工程源。
-  图页命名与《原理图设计说明书 V1.2》的图页编号一一对应：`MB-S1 电源入口与监控 / MB-S2 最小系统 / MB-S3 显示屏(SPI) / MB-S4 按键 / MB-S5 配置存储 / MB-S6 人机指示 / MB-S7 振动传感 / MB-S8 隔离 RS485+CAN / MB-S9 板间接口 / IO-S1 8路DI / IO-S2 8路继电器 / IO-S3 模拟前端 / IO-S4 ADS1220 / IO-S5 IO板电源与J1`。
+  图页命名与《原理图设计说明书 V1.3》的图页编号一一对应：`MB-S1 电源入口与监控 / MB-S2 最小系统 / MB-S3 显示屏(SPI) / MB-S4 按键 / MB-S5 配置存储 / MB-S6 人机指示 / MB-S7 振动传感 / MB-S8 隔离 RS485+CAN / MB-S9 板间接口 / IO-S1 8路DI / IO-S2 8路继电器 / IO-S3 模拟前端 / IO-S4 ADS1220 / IO-S5 IO板电源与J1`。
 - **导出件**：每画完一页，导出该页 PDF 存 `02_硬件\PHM-32A-MB\SCH\`，截图存 `...\截图\`，
   BOM 存 `...\BOM\`。工程是源，导出件是交付与备查——两者都不能只留一份。
 - **改名不轻易做**：`.eprj3` 内部按相对路径引用 `sch\`、`pcb\`、`panel\`，
