@@ -21,71 +21,78 @@
 
 ---
 
-## 1　引脚分配（RP2350B，48 脚全表，与 V1.0 相同）
+## 1　引脚分配（RP2350B QFN-80，48 脚全表，与 V1.0 相同）
 
-| GPIO | 网络名 | 方向 | 用途 / 约束 |
+> 「QFN-80」列为数据手册 Figure 3（§1.2.1.2）的物理脚号，与原理图符号脚号一一对应。
+> 抽检：GPIO0=77、GPIO3=80、GPIO4=1、GPIO8=6、GPIO16=16、GPIO27=28、GPIO28=36、GPIO40_ADC0=49、GPIO41_ADC1=52、GPIO47_ADC7=58。
+
+| GPIO | QFN-80 | 网络名 | 方向 | 用途 / 约束 |
 |---|---|---|---|
-| 0 | `LCD_MISO` | in | SPI0 RX ← 屏 SDO* |
-| 1 | `LCD_CS` | out | SPI0 CSN → 屏 CS* |
-| 2 | `LCD_SCK` | out | SPI0 SCK → 屏 SCK* |
-| 3 | `LCD_MOSI` | out | SPI0 TX → 屏 SDI* |
-| 4 | `LCD_DC` | out | 屏 DC*（命令/数据） |
-| 5 | `LCD_RST` | out | 屏 RESET* |
-| 6 | `LCD_BL` | out | 背光 PWM3A → 屏 LED* |
-| 7 | — | — | 空闲 |
-| 8 | `SPI1_MISO` | in | SPI1 RX，ADXL345 / ADS1220 / MCP2515 共用（ADS1220 经 ISO7741、J1） |
-| 9 | `ADXL_CS` | out | ADXL345 片选 |
-| 10 | `SPI1_SCK` | out | SPI1 SCK（三从机共用，≤8 MHz） |
-| 11 | `SPI1_MOSI` | out | SPI1 TX |
-| 12 | `ADC_CS` | out | ADS1220 片选 → J1 → ISO7741 |
-| 13 | `CAN_CS` | out | MCP2515 片选 |
-| 14 | `ADXL_INT` | in | ADXL345 数据就绪 |
-| 15 | `ADC_DRDY` | in | ADS1220 DRDY ← ISO7741 ← J1 |
-| 16 | `CAN_INT` | in | MCP2515 中断 |
-| 17 | `KEY_SHLD` | out | 74HC165 SH/LD（低有效装载） |
-| 18 | `KEY_CLK` | out | 74HC165 CLK |
-| 19 | `KEY_QH` | in | 74HC165 QH（串行回读） |
-| 20 | `I2C_SDA` | bidir | I2C0 SDA → 24C16 pin 5 |
-| 21 | `I2C_SCL` | out | I2C0 SCL → 24C16 pin 6 |
-| 22 | — | — | 空闲 |
-| 23 | — | — | 空闲 |
-| 24 | — | — | 空闲 |
-| 25 | `LED_STAT` | out | 状态 LED（串 1 kΩ） |
-| 26 | — | — | 空闲 |
-| 27 | `RS485_DE` | out | ADM2483 DE |
-| 28 | `UART0_TX` | out | ADM2483 DI |
-| 29 | `UART0_RX` | in | ADM2483 RO |
-| 30 | `DO_SER` | out | 74HC595 串行数据（IO 板） |
-| 31 | `DO_SRCLK` | out | 74HC595 移位时钟 |
-| 32 | `DO_RCLK` | out | 74HC595 锁存时钟 |
-| 33 | `DO_EN` | out | 74HC595 /OE（低有效，经反相网络保上电高阻） |
-| 34 | `DI_PL_N` | out | 74HC165 并行装载（IO 板） |
-| 35 | `DI_CP` | out | 74HC165 移位时钟 |
-| 36 | `DI_QH` | in | 74HC165 串行输出 |
-| 37 | — | — | 空闲 |
-| 38 | — | — | 空闲 |
-| 39 | — | — | 空闲 |
-| 40 | — | — | 空闲（ADC0，可扩模拟） |
-| 41 | — | — | 空闲（ADC1） |
-| 42 | `BUZZ_DRV` | out | 蜂鸣器驱动 |
-| 43 | `PWR_LOW_N` | in | 24 V 低电压检测（数字） |
-| 44 | — | — | 空闲（ADC4） |
-| 45 | — | — | 空闲（ADC5） |
-| 46 | — | — | 空闲（ADC6） |
-| 47 | — | — | 空闲（ADC7） |
+| 0 | 77 | `LCD_MISO` | in | SPI0 RX ← 屏 SDO* |
+| 1 | 78 | `LCD_CS` | out | SPI0 CSN → 屏 CS* |
+| 2 | 79 | `LCD_SCK` | out | SPI0 SCK → 屏 SCK* |
+| 3 | 80 | `LCD_MOSI` | out | SPI0 TX → 屏 SDI* |
+| 4 | 1 | `LCD_DC` | out | 屏 DC*（命令/数据） |
+| 5 | 2 | `LCD_RST` | out | 屏 RESET* |
+| 6 | 3 | `LCD_BL` | out | 背光 PWM3A → 屏 LED* |
+| 7 | 4 | — | — | 空闲 |
+| 8 | 6 | `SPI1_MISO` | in | SPI1 RX，ADXL345 / ADS1220 / MCP2515 共用（ADS1220 经 ISO7741、J1） |
+| 9 | 7 | `ADXL_CS` | out | ADXL345 片选 |
+| 10 | 8 | `SPI1_SCK` | out | SPI1 SCK（三从机共用，≤8 MHz） |
+| 11 | 9 | `SPI1_MOSI` | out | SPI1 TX |
+| 12 | 11 | `ADC_CS` | out | ADS1220 片选 → J1 → ISO7741 |
+| 13 | 12 | `CAN_CS` | out | MCP2515 片选 |
+| 14 | 13 | `ADXL_INT` | in | ADXL345 数据就绪 |
+| 15 | 14 | `ADC_DRDY` | in | ADS1220 DRDY ← ISO7741 ← J1 |
+| 16 | 16 | `CAN_INT` | in | MCP2515 中断 |
+| 17 | 17 | `KEY_SHLD` | out | 74HC165 SH/LD（低有效装载） |
+| 18 | 18 | `KEY_CLK` | out | 74HC165 CLK |
+| 19 | 19 | `KEY_QH` | in | 74HC165 QH（串行回读） |
+| 20 | 20 | `I2C_SDA` | bidir | I2C0 SDA → 24C16 pin 5 |
+| 21 | 21 | `I2C_SCL` | out | I2C0 SCL → 24C16 pin 6 |
+| 22 | 22 | — | — | 空闲 |
+| 23 | 24 | — | — | 空闲 |
+| 24 | 25 | — | — | 空闲 |
+| 25 | 26 | `LED_STAT` | out | 状态 LED（串 1 kΩ） |
+| 26 | 27 | — | — | 空闲 |
+| 27 | 28 | `RS485_DE` | out | ADM2483 DE |
+| 28 | 36 | `UART0_TX` | out | ADM2483 DI |
+| 29 | 37 | `UART0_RX` | in | ADM2483 RO |
+| 30 | 38 | `DO_SER` | out | 74HC595 串行数据（IO 板） |
+| 31 | 39 | `DO_SRCLK` | out | 74HC595 移位时钟 |
+| 32 | 41 | `DO_RCLK` | out | 74HC595 锁存时钟 |
+| 33 | 42 | `DO_EN` | out | 74HC595 /OE（低有效，经反相网络保上电高阻） |
+| 34 | 43 | `DI_PL_N` | out | 74HC165 并行装载（IO 板） |
+| 35 | 44 | `DI_CP` | out | 74HC165 移位时钟 |
+| 36 | 45 | `DI_QH` | in | 74HC165 串行输出 |
+| 37 | 46 | — | — | 空闲 |
+| 38 | 47 | — | — | 空闲 |
+| 39 | 48 | — | — | 空闲 |
+| 40 | 49 | — | — | 空闲（ADC0，可扩模拟） |
+| 41 | 52 | — | — | 空闲（ADC1） |
+| 42 | 53 | `BUZZ_DRV` | out | 蜂鸣器驱动 |
+| 43 | 54 | `PWR_LOW_N` | in | 24 V 低电压检测（数字） |
+| 44 | 55 | — | — | 空闲（ADC4） |
+| 45 | 56 | — | — | 空闲（ADC5） |
+| 46 | 57 | — | — | 空闲（ADC6） |
+| 47 | 58 | — | — | 空闲（ADC7） |
 
 **占用 34 脚，空闲 14 脚**：7、22、23、24、26、37、38、39、40、41、44、45、46、47。
 
-### 1.1　硬约束（RP2350B 功能表）
+### 1.1　硬约束（RP2350 Datasheet §1.2.3 Table 3「GPIO Functions (Bank 0)」）
 
-| 外设 | 必须在这些脚上 | 本版落到 |
+| 外设 | 数据手册原表 · 可选 GPIO | 本版落到 |
 |---|---|---|
-| SPI0 | 0–3 / 16–19 / 32–35 / 36–39 之一（同一实例只能选一组） | 0–3 给屏 |
-| SPI1 | 8–11 / 24–27 / 28–31 / 40–43 之一 | 8、10、11（CSN 让给普通 GPIO） |
-| I2C0 | SDA：0,4,8,12,16,20,24,28,32,36,40,44；SCL 为相邻奇数位 | SDA=20、SCL=21 |
-| UART0 | TX/RX 成对：0/1、12/13、16/17、28/29、44/45 | 28/29 |
-| ADC | 仅 GPIO40–47 | 本版未用 |
-| PWM | 仅 GPIO0–23（slice=GPIO/2） | LCD_BL=6（PWM3A） |
+| SPI0 | 四线组（RX/CSn/SCK/TX）在 0–3、4–7、16–19、20–23、32–35、36–39 | 0 RX、1 CSn、2 SCK、3 TX |
+| SPI1 | 四线组在 8–11、12–15、24–27、28–31、40–43、44–47 | 8 RX、10 SCK、11 TX；3 个片选（9/12/13）走 SIO 普通输出 |
+| I2C0 | SDA = 0/4/8/12/16/20/24/28/32/36/40/44，SCL = SDA+1 | SDA=20、SCL=21 |
+| I2C1 | SDA = 2/6/10/14/18/22/26/30/34/38/42/46，SCL = SDA+1 | 未用 |
+| UART0 | TX/RX 成对：0/1、12/13、16/17、28/29、32/33、44/45（另有 F11 备用位 2/3、14/15、18/19、30/31、34/35、46/47） | 28 / 29 |
+| UART1 | TX/RX 成对：4/5、8/9、20/21、24/25、36/37、40/41 | 未用 |
+| ADC | 仅 GPIO40–47 = ADC0–7 | 43 作数字输入 PWR_LOW_N（ADC3 不使能） |
+| PWM | **全部 GPIO0–47 都有**。按 8 脚一组：0–7→PWM0–3、8–15→PWM4–7、16–23→PWM0–3、24–31→PWM4–7、32–39→PWM8–11、40–47→PWM8–11；组内每 2 脚一个 slice，偶=A、奇=B | LCD_BL = GPIO6 → PWM3A（6 在 0–7 组内是第 4 对） |
+
+> 更正记录（2026-12-20）：V1.1 初稿此表有 4 处错/漏——① PWM 写成“仅 GPIO0–23（slice=GPIO/2）”，实际 48 脚全有 PWM 且切片不是简单除 2；② SPI0 组漏了 4–7、20–23；③ SPI1 组漏了 12–15、44–47；④ UART0 漏了 32/33。**引脚分配本身不变**（0–3 SPI0、6 PWM3A、8/10/11 SPI1、20/21 I2C0、28/29 UART0、40–47 ADC 全部落在合法复用位），只改了这张约束说明表，并补了 QFN-80 物理脚号列。
 
 ### 1.2　网络命名规则
 
