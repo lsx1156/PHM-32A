@@ -240,6 +240,84 @@ static void bench2_run(void)
 	       us, us / 10u, (unsigned int)(out ^ (uint32_t)acc));
 }
 
+
+
+/* ================= M7-b: 参数下发通道 ================= */
+static int32_t g_params[SH_P_WORDS] = {60, 80, 50, 100, 10, 1, 0, 0};
+static const int32_t DEF_PARAMS[SH_P_WORDS] = {60, 80, 50, 100, 10, 1, 0, 0};
+static uint32_t g_param_seq;
+
+/* 返回 0 合法；否则返回出错字段号 1..6（P_TEMP_WARN+1 … P_MB_ADDR+1） */
+static uint32_t m7b_validate(const int32_t *p)
+{
+	if (p[P_TEMP_WARN] < 0 || p[P_TEMP_WARN] > 100) return 1u;
+	if (p[P_TEMP_ALARM] <= p[P_TEMP_WARN] || p[P_TEMP_ALARM] > 150) return 2u;
+	if (p[P_VIB_WARN] < 0 || p[P_VIB_WARN] > 1000) return 3u;
+	if (p[P_VIB_ALARM] <= p[P_VIB_WARN] || p[P_VIB_ALARM] > 3000) return 4u;
+	if (p[P_SCAN_MS] < 5 || p[P_SCAN_MS] > 100) return 5u;
+	if (p[P_MB_ADDR] < 1 || p[P_MB_ADDR] > 247) return 6u;
+	return 0u;
+}
+
+static void m7b_init(void)
+{
+	int32_t pv[16];
+	uint32_t pseq = 0;
+	int hit = flashparam_load(pv, &pseq);
+
+	if (hit == 0 && m7b_validate(pv) == 0u) {
+		memcpy(g_params, pv, sizeof(g_params));
+		g_param_seq = pseq;
+		printk("[param] load ok seq=%u tw=%d ta=%d vw=%d va=%d scan=%d addr=%d\n",
+		       (unsigned)pseq, (int)g_params[P_TEMP_WARN], (int)g_params[P_TEMP_ALARM],
+		       (int)g_params[P_VIB_WARN], (int)g_params[P_VIB_ALARM],
+		       (int)g_params[P_SCAN_MS], (int)g_params[P_MB_ADDR]);
+	} else {
+		memset(pv, 0, sizeof(pv));
+		memcpy(pv, DEF_PARAMS, sizeof(g_params));
+		g_param_seq = pseq + 1u;
+		(void)flashparam_save(pv, g_param_seq);
+		memcpy(g_params, DEF_PARAMS, sizeof(g_params));
+		printk("[param] load %s -> defaults seq=%u\n",
+		       (hit == 0) ? "invalid" : "miss", (unsigned)g_param_seq);
+	}
+	SH_P_ACK = SH_P_SEQ;
+	SH_P_ERR = 0u;
+}
+
+static void m7b_poll(void)
+{
+	uint32_t s1 = SH_P_SEQ;
+	int32_t v[SH_P_WORDS];
+	uint32_t err, s2;
+	int k;
+
+	if (s1 == SH_P_ACK || (s1 & 1u) || s1 == 0u) return;
+	for (k = 0; k < (int)SH_P_WORDS; k++) v[k] = SH_P_VAL(k);
+	__asm volatile("dmb sy" ::: "memory");
+	s2 = SH_P_SEQ;
+	if (s2 != s1) return;
+
+	err = m7b_validate(v);
+	if (err == 0u) {
+		int32_t pv[16];
+
+		memcpy(g_params, v, sizeof(g_params));
+		g_param_seq += 1u;
+		memset(pv, 0, sizeof(pv));
+		memcpy(pv, v, sizeof(g_params));
+		(void)flashparam_save(pv, g_param_seq);
+		printk("[m7b] applied seq=%u tw=%d ta=%d vw=%d va=%d scan=%d addr=%d (saved seq=%u)\n",
+		       (unsigned)s1, (int)v[P_TEMP_WARN], (int)v[P_TEMP_ALARM],
+		       (int)v[P_VIB_WARN], (int)v[P_VIB_ALARM],
+		       (int)v[P_SCAN_MS], (int)v[P_MB_ADDR], (unsigned)g_param_seq);
+	} else {
+		printk("[m7b] rejected seq=%u err=%u (params unchanged)\n",
+		       (unsigned)s1, (unsigned)err);
+	}
+	SH_P_ERR = err;
+	SH_P_ACK = s1;
+}
 int main(void)
 {
 	bool led_ok = false;
@@ -254,33 +332,7 @@ int main(void)
 		       up0, sq0, flashlog_next_slot());
 	}
 
-	{
-		/* M7-a 参数块自检：读→加一→写回，下次上电应看到 +1 */
-		int32_t pv[16];
-		uint32_t pseq = 0;
-		int hit = flashparam_load(pv, &pseq);
-
-		if (hit == 0) {
-			printk("[param] load ok seq=%u v0=%d v1=%d\n",
-			       (unsigned)pseq, (int)pv[0], (int)pv[1]);
-			pv[0] += 1;
-			pv[1] = (int32_t)k_uptime_get_32();
-		} else {
-			printk("[param] load miss, reinit\n");
-			memset(pv, 0, sizeof(pv));
-			pv[0] = 1;
-			pv[1] = (int32_t)k_uptime_get_32();
-		}
-		(void)flashparam_save(pv, pseq + 1);
-
-		pseq = 0;
-		if (flashparam_load(pv, &pseq) == 0) {
-			printk("[param] verify seq=%u v0=%d v1=%d\n",
-			       (unsigned)pseq, (int)pv[0], (int)pv[1]);
-		} else {
-			printk("[param] verify FAIL\n");
-		}
-	}
+	m7b_init();
 
 	bench1_run();
 	bench2_run();
@@ -300,6 +352,9 @@ int main(void)
 	SH_SPIN = 0u;
 	SH_APPLIED = 0u;
 	SH_V_DONE = 0u;
+	/* 共享区在上电时是随机值：上一次运行残留的 FLASH_BUSY 会让 core1 的任务卡在 c1_flash_park() 里永远循环 */
+	SH_V_FLASH_BUSY = 0u;
+	SH_V_FLASH_ACK = 0u;
 
 	entry = C1_ENTRY;
 
@@ -548,6 +603,7 @@ int main(void)
 	 * core0 处于 Secure 态可以直接读。 */
 	for (;;) {
 		k_msleep(2000);
+		m7b_poll();
 		printk("[scs] csr=0x%08x rvr=%u cvr=%u icsr=0x%08x shpr3=0x%08x primask=%u basepri=%u\n",
 		       (unsigned int)SysTick->CTRL, (unsigned int)SysTick->LOAD,
 		       (unsigned int)SysTick->VAL, (unsigned int)SCB->ICSR,
