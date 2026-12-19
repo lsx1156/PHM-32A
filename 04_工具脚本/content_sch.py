@@ -134,7 +134,7 @@ caption("表 S2-1　最小系统器件")
 table(
     ["位号", "型号 / 参数", "封装", "数量", "作用与理由"],
     [
-        ["U1", "RP2350B（QFN-80）", "QFN-80", "1", "主控；48 个 GPIO 全引出，30–34 为 XIN/XOUT/SWCLK/SWDIO/RUN"],
+        ["U1", "RP2350B（QFN-80）", "QFN-80", "1", "主控；48 个 GPIO 全引出；30=XIN、31=XOUT、32=DVDD、33=SWCLK、34=SWDIO、35=RUN；81=GND 散热盘"],
         ["U2", "W25Q128JVPIQ（16 MB QSPI Flash）", "SO-8", "1", "代码 + 历史记录；QSPI_SS=75、SD0–3、SCLK 见 V1.1 表"],
         ["X1", "12 MHz 无源晶振（CL=10 pF，ESR≤50 Ω）", "3225 四脚", "1", "XIN=30←XI、XOUT=31←XO（经 R3 1 kΩ）；C3/C4 由 CL 定：CL=10 pF 时取 15 pF；2、4 脚外壳接地"],
         ["L1' ", "3.3 µH 功率电感", "0603/0805", "1", "内部 VREG 输出 1.1 V（VREG_LX=63 → L1' → VREG_FB=65、VREG_VOUT）"],
