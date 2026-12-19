@@ -136,7 +136,7 @@ table(
     [
         ["U1", "RP2350B（QFN-80）", "QFN-80", "1", "主控；48 个 GPIO 全引出，30–34 为 XIN/XOUT/SWCLK/SWDIO/RUN"],
         ["U2", "W25Q128JVPIQ（16 MB QSPI Flash）", "SO-8", "1", "代码 + 历史记录；QSPI_SS=75、SD0–3、SCLK 见 V1.1 表"],
-        ["X1", "12 MHz ±10 ppm 无源晶振", "3225", "1", "XIN=30、XOUT=31；C3/C4 10 pF"],
+        ["X1", "12 MHz 无源晶振（CL=10 pF，ESR≤50 Ω）", "3225 四脚", "1", "XIN=30←XI、XOUT=31←XO（经 R3 1 kΩ）；C3/C4 由 CL 定：CL=10 pF 时取 15 pF；2、4 脚外壳接地"],
         ["L1' ", "3.3 µH 功率电感", "0603/0805", "1", "内部 VREG 输出 1.1 V（VREG_LX=63 → L1' → VREG_FB=65、VREG_VOUT）"],
         ["C1 / C2", "22 µF", "0805", "各 1", "1.1 V 输出电容 / VREG 输入电容"],
         ["C5–C18", "100 nF", "0402/0603", "多个", "每颗 IOVDD、DVDD、ADC_AVDD、USB_OTP_VDD、QSPI_IOVDD 各一颗就近放"],
@@ -149,6 +149,7 @@ table(
 )
 body("**连线要点**：`+3V3` 接 IOVDD 多组、DVDD（经 1.1 V 内部 LDO 输出）、VREG_VIN=+3V3、ADC_AVDD=+3V3（经 100 nF + 10 µF 组合）、"
      "USB_OTP_VDD、QSPI_IOVDD；`VREG_LX` 经 3.3 µH 到 `+1V1`（即 DVDD），C1 22 µF 就近。")
+body("**晶振**：X1 1 脚→`XI`→30 脚 XIN，3 脚→`XO`→31 脚 XOUT；R3 1 kΩ 串在 XOUT 侧作阻尼，不要放到 XIN 侧。C3/C4 是负载电容，按 CL = C3·C4/(C3+C4) + Cstray 取值：手册推荐晶体 CL=10 pF，Cstray 2–3 pF 时 C3=C4≈15 pF；图上 10 pF 会偏小（有效 CL≈7.5 pF），建议改 15 pF。起振慢就把 R3 减到 470 Ω 或 0 Ω。")
 body("**易错点**：① 晶振两根线下方不得走其它信号，两侧包地；② QSPI 四根数据线等长（≤5 mm 偏差），SCLK 串 33 Ω；"
      "③ USB D+/D− 差分、27 Ω 串阻、ESD 管放在座子旁；④ BOOT 键必须做成“按住才启动”，别做成常接地；⑤ 1.1 V 是内部 LDO 输出，"
      "**不要从外部给它供电**。")
