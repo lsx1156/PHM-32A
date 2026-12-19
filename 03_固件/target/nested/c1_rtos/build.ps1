@@ -36,7 +36,7 @@ $inc = @(
 
 $cflags = @(
     '-mcpu=cortex-m33', '-mthumb', '-mfloat-abi=soft',
-    '-O2', '-g', '-std=gnu11',
+    '-O2', '-std=gnu11',
     '-ffreestanding', '-fno-common', '-fno-strict-aliasing',
     '-Wall', '-Wextra', '-Wno-unused-parameter',
     '-D__ZEPHYR__=0'
@@ -54,8 +54,12 @@ $ldflags = @(
     '--specs=nano.specs',
     '-o', $elf
 )
-& $gcc @cflags @inc @src @ldflags
-if ($LASTEXITCODE -ne 0) { throw "link failed" }
+$prevPref = $ErrorActionPreference
+$ErrorActionPreference = 'Continue'
+& $gcc @cflags @inc @src @ldflags 2>&1 | ForEach-Object { "$_" } | Where-Object { $_ -match 'error|Error' }
+$rc = $LASTEXITCODE
+$ErrorActionPreference = $prevPref
+if ($rc -ne 0) { throw "link failed ($rc)" }
 
 & $objcopy -O binary $elf $bin
 & $size $elf

@@ -111,6 +111,8 @@
 #define SH_TICKS_CTRL  (*(volatile unsigned int *)(SHARED_BASE + 0x148))
 #define SH_TICKS_CNT0  (*(volatile unsigned int *)(SHARED_BASE + 0x14C))
 #define SH_TICKS_CNT1  (*(volatile unsigned int *)(SHARED_BASE + 0x150))
+#define SH_V_FLASH_BUSY (*(volatile unsigned int *)(SHARED_BASE + 0x154))
+#define SH_V_FLASH_ACK  (*(volatile unsigned int *)(SHARED_BASE + 0x158))
 #define MAGIC_SCHED    0x53434844u  /* "SCHD" */
 
 #define MAGIC_FREERTOS    0x46524545u  /* "FREE" */

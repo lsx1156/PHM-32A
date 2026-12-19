@@ -42,6 +42,28 @@ static void c1_tick_enable(void);
 
 /* ---- a real task: heartbeat + command pump ---------------------------- */
 
+
+/* 停核函数：整段放 RAM。核 0 擦写片内 flash 期间 XIP 会短暂关闭，
+ * 核 1 只要还在取指 flash 就会取到总线错误，因此必须停在这里自旋：
+ * 先屏蔽除 NMI/HardFault 外的全部中断，再等 BUSY 清零，全程只读 SRAM。 */
+__attribute__((section(".data"), noinline))
+void c1_flash_park(void)
+{
+    uint32_t basepri_save;
+
+    if (SH_V_FLASH_BUSY == 0u) {
+        return;
+    }
+    __asm volatile ("mrs %0, basepri" : "=r" (basepri_save));
+    __asm volatile ("msr basepri, %0" :: "r" (0x20u));
+    SH_V_FLASH_ACK = 1u;
+    while (SH_V_FLASH_BUSY != 0u) {
+        __asm volatile ("nop");
+    }
+    SH_V_FLASH_ACK = 0u;
+    __asm volatile ("msr basepri, %0" :: "r" (basepri_save));
+}
+
 static void task_vib(void *arg)
 {
     (void)arg;
@@ -50,6 +72,7 @@ static void task_vib(void *arg)
 
     for (;;) {
         /* 10 ms 周期由 vTaskDelayUntil 保证，抖动由 TIMELR 量出来 */
+        c1_flash_park();
         uint32_t t0 = now_us();
         int32_t  d  = (int32_t)(t0 - next);
         if (d != 0) {

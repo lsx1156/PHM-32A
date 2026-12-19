@@ -8,6 +8,7 @@
  *   T4 jitter   - spread of a 10 ms software period on core 0
  */
 #include <zephyr/kernel.h>
+#include <string.h>
 #include <zephyr/sys/printk.h>
 #include <zephyr/version.h>
 #include <zephyr/device.h>
@@ -52,6 +53,8 @@ K_THREAD_DEFINE(led_thr, 1024, led_thread, NULL, NULL, NULL,
 
 void flashlog_probe(void);
 uint32_t flashlog_scan(uint32_t *last_uptime, uint32_t *last_seq);
+int flashparam_load(int32_t *vals, uint32_t *seq_out);
+int flashparam_save(const int32_t *vals, uint32_t seq);
 int flashlog_append(uint32_t uptime_s, uint32_t ticks, uint32_t jit_max,
                     uint32_t jit_min, uint32_t torn, uint32_t err);
 uint32_t flashlog_next_slot(void);
@@ -251,6 +254,34 @@ int main(void)
 		       up0, sq0, flashlog_next_slot());
 	}
 
+	{
+		/* M7-a 参数块自检：读→加一→写回，下次上电应看到 +1 */
+		int32_t pv[16];
+		uint32_t pseq = 0;
+		int hit = flashparam_load(pv, &pseq);
+
+		if (hit == 0) {
+			printk("[param] load ok seq=%u v0=%d v1=%d\n",
+			       (unsigned)pseq, (int)pv[0], (int)pv[1]);
+			pv[0] += 1;
+			pv[1] = (int32_t)k_uptime_get_32();
+		} else {
+			printk("[param] load miss, reinit\n");
+			memset(pv, 0, sizeof(pv));
+			pv[0] = 1;
+			pv[1] = (int32_t)k_uptime_get_32();
+		}
+		(void)flashparam_save(pv, pseq + 1);
+
+		pseq = 0;
+		if (flashparam_load(pv, &pseq) == 0) {
+			printk("[param] verify seq=%u v0=%d v1=%d\n",
+			       (unsigned)pseq, (int)pv[0], (int)pv[1]);
+		} else {
+			printk("[param] verify FAIL\n");
+		}
+	}
+
 	bench1_run();
 	bench2_run();
 
@@ -298,6 +329,7 @@ int main(void)
 
 	/* M4: core 1 is now a FreeRTOS image, so report its scheduler state. */
 	printk("\n[M4] core1 FreeRTOS\n");
+	SH_MAGIC = MAGIC_ALIVE;
 	printk("  whoami=0x%08x ticks=%u seq=%u\n", SH_V_WHOAMI_APP,
 	       SH_V_APP_TICKS, SH_V_APP_SEQ);
 	printk("  hook_ticks=%u switches=%u cur_tcb=0x%08x\n",
@@ -533,7 +565,8 @@ int main(void)
 			static uint32_t last_up;
 			if ((k_uptime_get_32() / 1000u) - last_up >= 3u) {
 				last_up = (k_uptime_get_32() / 1000u);
-				/* 片上 Flash 写入暂时关闭（会挂系统，待调试器定位） */
+				(void)flashlog_append(last_up, SH_V_APP_TICKS, SH_SCHED_MAX,
+				                      SH_SCHED_MIN, SH_V_SNAP_TORN, SH_V_ERROR);
 			}
 		}
 		printk("[hb] snap_seen=%u pushed=%u torn=%u ticks=%u runs=%u jit_min=%u jit_max=%u uptime=%u\n",
