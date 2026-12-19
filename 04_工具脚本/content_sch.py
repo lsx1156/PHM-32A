@@ -161,17 +161,17 @@ caption("表 S3-1　屏接口器件")
 table(
     ["位号", "型号 / 参数", "封装", "数量", "作用与理由"],
     [
-        ["J3/U37", "1×14 2.54 mm 排座（KH-2.54FH-1X14P-H8.5）", "插件", "1", "1 +5V、2 GND、3 LCD_CS、4 LCD_RST、5 LCD_DC、6 LCD_MOSI、7 LCD_SCK、8 LCD_BL、9 LCD_MISO、10–14 T_*（不接）"],
-        ["R", "22 Ω", "0402", "5", "LCD_SCK/MOSI/MISO/CS/RST 各串一颗，压边沿振铃"],
+        ["J3/U37", "1×14 2.54 mm 排座（KH-2.54FH-1X14P-H8.5）", "插件", "1", "1 +5V、2 GND、3 CS*、4 RESET*、5 DC*、6 SDI*、7 SCK*、8 LED*、9 SDO*、10–14 T_*（不接）"],
+        ["R", "22 Ω", "0402", "5", "SCK*/SDI*/SDO*/CS*/RESET* 各串一颗，压边沿振铃"],
         ["C", "100 nF + 22 µF", "0402/0805", "各 1", "模组供电就近退耦；背光瞬间电流大，22 µF 兜住"],
-        ["R", "10 kΩ", "0402", "2", "LCD_CS、LCD_RST 上拉，初始化前保持确定电平"],
-        ["Q1'", "NPN/NMOS 低边开关（背光）", "SOT-23", "1", "LCD_BL=GPIO6（PWM3A）驱动；限流电阻按模组背光电流定"],
-        ["TP", "测试点 Ø1.0 mm", "—", "6", "LCD_SCK、LCD_MOSI、LCD_CS、LCD_DC、LCD_RST、LCD_BL"],
+        ["R", "10 kΩ", "0402", "2", "CS*、RESET* 上拉，初始化前保持确定电平"],
+        ["Q1'", "NPN/NMOS 低边开关（背光）", "SOT-23", "1", "LED*=GPIO6（PWM3A）驱动；限流电阻按模组背光电流定"],
+        ["TP", "测试点 Ø1.0 mm", "—", "6", "SCK*、SDI*、CS*、DC*、RESET*、LED*"],
     ],
     widths=[1.4, 3.8, 1.8, 0.9, 7.9], size=8.5, align_center={3},
 )
-body("**连线要点**：`LCD_MISO`=**GPIO0**（QFN 77）、`LCD_CS`=**GPIO1**（78）、`LCD_SCK`=**GPIO2**（79）、"
-     "`LCD_MOSI`=**GPIO3**（80）、`LCD_DC`=**GPIO4**（1）、`LCD_RST`=**GPIO5**（2）、`LCD_BL`=**GPIO6**（3，PWM3A）。"
+body("**连线要点**：`SDO*`=**GPIO0**（QFN 77）、`CS*`=**GPIO1**（78）、`SCK*`=**GPIO2**（79）、"
+     "`SDI*`=**GPIO3**（80）、`DC*`=**GPIO4**（1）、`RESET*`=**GPIO5**（2）、`LED*`=**GPIO6**（3，PWM3A）。"
      "GPIO0–3 正好是 SPI0 的 RX/CSn/SCK/TX 一组（数据手册 Table 3）。第 10–14 脚 `T_CLK/T_CS/T_DIN/T_DO/T_IRQ` 悬空留测试点。")
 body("**易错点**：① **本版的脚位与 12-07 旧版不同**（旧：SCK=0、MOSI=1、MISO=2、CS=3），按上表逐根核对；"
      "② SPI 时钟按 40 MHz 布线：六根信号线等长（偏差 ≤5 mm），下方完整地平面，不得被 24 V 或继电器走线切断；"
@@ -211,7 +211,7 @@ table(
     widths=[1.5, 3.9, 1.8, 0.9, 7.7], size=8.5, align_center={3},
 )
 body("**易错点**：① SDA/SCL 上拉只能有一处（主板），不要与 IO 板重复；② WP 若接高会写保护；③ 24C16 与 24C02 的页大小不同："
-     "写页不跨 16 字节边界；④ 走线等长、远离 LCD_SCK。")
+     "写页不跨 16 字节边界；④ 走线等长、远离 SCK*。")
 
 heading("2.6　MB-S6　人机指示", 2)
 caption("表 S6-1　蜂鸣器与 LED")
@@ -246,7 +246,7 @@ table(
     ],
     widths=[1.4, 4.0, 1.8, 0.9, 7.7], size=8.5, align_center={3},
 )
-body("**易错点**：① SPI1 走线总长 ≤50 mm，不要与 LCD_SCK 平行长距离走；② ADXL345 模块多为 3.3 V 供电，IO 也是 3.3 V，"
+body("**易错点**：① SPI1 走线总长 ≤50 mm，不要与 SCK* 平行长距离走；② ADXL345 模块多为 3.3 V 供电，IO 也是 3.3 V，"
      "不要接 5 V；③ ADXL345 在 SPI 模式下 SDO 是 MISO，不是地址选择脚；④ INT1 是数据就绪，接 GPIO14。")
 
 heading("2.8　MB-S8　隔离 RS485 + CAN", 2)
@@ -290,7 +290,7 @@ table(
     widths=[1.4, 4.6, 1.4, 5.4], size=8.5, align_center={0, 2},
 )
 body("**J1 不走电**：12 根 GND 全部接地，不能“省几根”。电源由 IO 板自己的 24 V 端子取。")
-body("**测试点**（≥ Ø1.0 mm 裸铜）：+3V3、+5V、GND、`LCD_SCK`、`LCD_MOSI`、`SPI1_SCK`、`SPI1_MOSI`、`RS485_A/B`、"
+body("**测试点**（≥ Ø1.0 mm 裸铜）：+3V3、+5V、GND、`SCK*`、`SDI*`、`SPI1_SCK`、`SPI1_MOSI`、`RS485_A/B`、"
      "`CANH/CANL`、`DO_SER`、`DI_QH`、`BUZZ_DRV`、`PWR_LOW_N`；测试点周围 2 mm 内不得有高器件。")
 body("**丝印**：板角 `PHM-32A-MB V1.0 + 打样日期`；每个连接器旁标 Pin 1 三角；继电器端子区印“断电后 5 分钟内仍带电”。")
 
@@ -411,7 +411,7 @@ table(
         ["D1 下午", "焊 RP2350B + 晶振 + Flash + 去耦", "3.3 V 静态电流 ≤120 mA", "电流异常先查电源脚短路"],
         ["D2", "接 SWD，读 IDCODE", "能读到 `0x9271_9271`（RP2350）", "查 3.3 V、SWD 接线、RUN 电平"],
         ["D3", "烧 Blink，点 LED", "LED 1 Hz 闪烁", "查时钟与 BOOT 模式"],
-        ["D4", "焊屏与按键", "屏出彩条、六键读回正确", "量 `LCD_SCK` 波形与 `LCD_RST` 时序"],
+        ["D4", "焊屏与按键", "屏出彩条、六键读回正确", "量 `SCK*` 波形与 `RESET*` 时序"],
         ["D5", "焊 RS485、CAN、ADXL345、24C16", "回环收发正常、读到加速度、EEPROM 应答", "先量 120 Ω 与偏置电阻、I2C 上拉"],
         ["D6–D7", "跑双核骨架（M0）", "两核 ring 双向通、扫描抖动 <10 µs", "回退方案见《内核选型论证》第十三章"],
     ],
@@ -428,10 +428,10 @@ table(
         ["1", "ERC 全绿", "0 error，warning 逐条确认过"],
         ["2", "电源脚无遗漏", "RP2350B 每个 IOVDD/DVDD/ADC_AVDD/VREG 脚都有 100 nF"],
         ["3", "隔离带", "GND 与 GND_ISO 之间 ≥8 mm，带下各层挖空、无走线跨越"],
-        ["4", "网络名与三表一致", "`LCD_SCK`、`I2C_SDA`、`PWR_24V` 等与 V1.1 §1 逐条对应"],
+        ["4", "网络名与三表一致", "`SCK*`、`I2C_SDA`、`PWR_24V` 等与 V1.1 §1 逐条对应"],
         ["5", "J1 逐脚核对", "奇数为信号、偶数为地，1..23 共 12 个信号与 V1.1 §2 一致"],
         ["6", "丝印 Pin 1", "每个连接器旁有实心三角，牛角座有防呆缺口"],
-        ["7", "测试点", "24 V、5 V、3.3 V、GND、RS485_A/B、LCD_SCK、DO_SER 各一处"],
+        ["7", "测试点", "24 V、5 V、3.3 V、GND、RS485_A/B、SCK*、DO_SER 各一处"],
         ["8", "线宽", "24 V/5 V ≥1 mm，3.3 V ≥0.5 mm，继电器触点 ≥1 mm"],
         ["9", "去耦就近", "每颗 IC 的 100 nF 在 3 mm 内，且过孔 ≥1 个"],
         ["10", "BOM 齐全", "每个位号有型号、封装、数量、是否手焊"],
@@ -450,7 +450,7 @@ table(
     [
         ["电源", "PWR_24V / +5V / +3V3", "各级电源轨（+5V_ISO 仅 RS485 总线侧）"],
         ["地", "GND / GND_ISO", "数字地、隔离地"],
-        ["屏", "LCD_MISO / LCD_CS / LCD_SCK / LCD_MOSI / LCD_DC / LCD_RST / LCD_BL", "GPIO0–6（SPI0 + PWM3A）"],
+        ["屏", "SDO* / CS* / SCK* / SDI* / DC* / RESET* / LED*", "GPIO0–6（SPI0 + PWM3A），沿用旧网名"],
         ["触摸（不接）", "T_CLK / T_CS / T_DIN / T_DO / T_IRQ", "屏座 10–14 脚，空置留测试点"],
         ["按键", "KEY_SHLD / KEY_CLK / KEY_QH", "GPIO17/18/19 → 74HC165"],
         ["存储", "I2C_SDA / I2C_SCL", "GPIO20/21 → 24C16"],

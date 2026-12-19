@@ -19,42 +19,73 @@
   "format": "folder",
   "profile": {
     "boards": {
-      "fd305f451567c0df": {
-        "uuid": "fd305f451567c0df",
-        "title": "Board1",
-        "zIndex": 1
+      "338c07174ad28619": {
+        "uuid": "338c07174ad28619",
+        "title": "主控 / HMI 板",
+        "zIndex": 2
+      },
+      "6f3cefc725e4b53a": {
+        "uuid": "6f3cefc725e4b53a",
+        "title": "IO 板",
+        "zIndex": 3
       }
     },
     "schematics": {
-      "ac719c9ba18530c5": {
-        "uuid": "ac719c9ba18530c5",
-        "name": "PHM",
-        "board": "fd305f451567c0df",
+      "73ad105297a001ba": {
+        "uuid": "73ad105297a001ba",
+        "name": "Schematic1",
+        "board": "338c07174ad28619",
         "source": "",
-        "version": "1796521326448",
-        "updateTime": 1796521326448
+        "version": "1797703618853",
+        "updateTime": 1797703618853
+      },
+      "63094911ec4ff583": {
+        "uuid": "63094911ec4ff583",
+        "name": "Schematic2",
+        "board": "6f3cefc725e4b53a",
+        "source": "",
+        "version": "1796830032379",
+        "updateTime": 1796830032379
       }
     },
     "sheets": {
-      "e55830c5e29f6586": {
-        "uuid": "e55830c5e29f6586",
+      "f86a6b584588589b": {
+        "uuid": "f86a6b584588589b",
         "title": "P1",
-        "schematic_uuid": "ac719c9ba18530c5",
+        "schematic_uuid": "73ad105297a001ba",
         "zIndex": 1,
         "source": "",
-        "version": "1796521326448",
-        "updateTime": 1796521326448
+        "version": "1797703618853",
+        "updateTime": 1797703618853
+      },
+      "dbcb69247f08c025": {
+        "uuid": "dbcb69247f08c025",
+        "title": "P1",
+        "schematic_uuid": "63094911ec4ff583",
+        "zIndex": 1,
+        "source": "",
+        "version": "1796830032379",
+        "updateTime": 1796830032379
       }
     },
     "pcbs": {
-      "0d94c8f1c36214ee": {
-        "uuid": "0d94c8f1c36214ee",
-        "title": "PCB1",
-        "board": "fd305f451567c0df",
+      "7d6ad6116906ba30": {
+        "uuid": "7d6ad6116906ba30",
+        "title": "PCB2",
+        "board": "338c07174ad28619",
         "parent_uuid": "",
         "source": "",
-        "version": "1796486499644",
-        "updateTime": 1796486499644
+        "version": "1797017196398",
+        "updateTime": 1797017196398
+      },
+      "8512164cca4cfbdc": {
+        "uuid": "8512164cca4cfbdc",
+        "title": "PCB3",
+        "board": "6f3cefc725e4b53a",
+        "parent_uuid": "",
+        "source": "",
+        "version": "1796829205909",
+        "updateTime": 1796829205909
       }
     },
     "panels": {

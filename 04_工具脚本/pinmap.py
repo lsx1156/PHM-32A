@@ -13,12 +13,12 @@ V0.8 之前把显示屏与 ADXL345 分别放在 SPI0 的两组引脚上（0-3 �
 
 # (GPIO, 网络名, 方向, 用途)
 PINS = [
-    (0,  "LCD_MISO",   "in",  "SPI0 RX"),
-    (1,  "LCD_CS",     "out", "SPI0 CSN"),
-    (2,  "LCD_SCK",    "out", "SPI0 SCK"),
-    (3,  "LCD_MOSI",   "out", "SPI0 TX"),
-    (4,  "LCD_DC",     "out", "数据/命令选择"),
-    (5,  "LCD_RST",    "out", "屏复位"),
+    (0,  "SDO*",   "in",  "SPI0 RX"),
+    (1,  "CS*",     "out", "SPI0 CSN"),
+    (2,  "SCK*",    "out", "SPI0 SCK"),
+    (3,  "SDI*",   "out", "SPI0 TX"),
+    (4,  "DC*",     "out", "数据/命令选择"),
+    (5,  "RESET*",    "out", "屏复位"),
     (6,  "BL_PWM",     "out", "背光调光 PWM3A"),
     (8,  "SPI1_MISO",  "in",  "SPI1 RX，ADXL345/ADS1220/MCP2515 共用"),
     (9,  "ADXL_CS",    "out", "ADXL345 片选"),
@@ -62,10 +62,10 @@ LEGAL = {
 # 只有真正接在硬件功能脚上的网络才需要校验复用；
 # 普通 GPIO 片选/中断不受此表约束。
 REQUIRED = {
-    "LCD_MISO": "SPI0_RX",
-    "LCD_CS": "SPI0_CSN",
-    "LCD_SCK": "SPI0_SCK",
-    "LCD_MOSI": "SPI0_TX",
+    "SDO*": "SPI0_RX",
+    "CS*": "SPI0_CSN",
+    "SCK*": "SPI0_SCK",
+    "SDI*": "SPI0_TX",
     "SPI1_MISO": "SPI1_RX",
     "SPI1_SCK": "SPI1_SCK",
     "SPI1_MOSI": "SPI1_TX",

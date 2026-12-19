@@ -94,6 +94,27 @@ static void task_vib(void *arg)
         }
         SH_V_APP_SEQ = seq++;
 
+        /* M7-b 自测：tick 300（约 3 s）发起一次合法下发；tick 900 发起一次非法
+         * （告警阈值低于预警），核 0 应 reject 且参数不变。 */
+        if (seq == 1501u || seq == 2501u) {
+            uint32_t s = (SH_P_SEQ & ~1u) + 2u;
+            SH_P_SEQ = s - 1u;
+            __asm volatile("dmb sy" ::: "memory");
+            if (seq == 1501u) {
+                SH_P_VAL(P_TEMP_WARN) = 55; SH_P_VAL(P_TEMP_ALARM) = 85;
+                SH_P_VAL(P_VIB_WARN) = 60;  SH_P_VAL(P_VIB_ALARM) = 120;
+                SH_P_VAL(P_SCAN_MS) = 10;   SH_P_VAL(P_MB_ADDR) = 2;
+                SH_P_VAL(P_RSV0) = 0;       SH_P_VAL(P_RSV1) = 0;
+            } else {
+                SH_P_VAL(P_TEMP_WARN) = 90; SH_P_VAL(P_TEMP_ALARM) = 70;  /* 非法：报警 < 预警 */
+                SH_P_VAL(P_VIB_WARN) = 60;  SH_P_VAL(P_VIB_ALARM) = 120;
+                SH_P_VAL(P_SCAN_MS) = 10;   SH_P_VAL(P_MB_ADDR) = 2;
+                SH_P_VAL(P_RSV0) = 0;       SH_P_VAL(P_RSV1) = 0;
+            }
+            __asm volatile("dmb sy" ::: "memory");
+            SH_P_SEQ = s;
+        }
+
         /* 读核 0 的双缓冲快照（seqlock），读到撕裂就重试并计数 */
         uint32_t s1, s2;
         int32_t  v0 = 0, v1 = 0;

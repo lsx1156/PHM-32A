@@ -10,7 +10,7 @@
 
 1. **一块板一个原理图工程**：`PHM-32A-MB`（主控/HMI）、`PHM-32A-IO`（现场接口：8 进 8 出 + 4 路 AD）。不再有第三块板。
 2. **一页一个功能**：每页只做一类事（电源、最小系统、屏、按键……）。
-3. **页间只靠网络名（Net Label）相连**：页内画导线；跨页/跨板一律网络标签，**网络名逐字等于引脚表**（`LCD_SCK` 不是 `SCK*`）。改网名 = 改三表。
+3. **页间只靠网络名（Net Label）相连**：页内画导线；跨页/跨板一律网络标签，**网络名逐字等于引脚表**（屏线沿用原网名 `SCK*` 等，其余照引脚表）。改网名 = 改三表。
 
 每页固定结构：**左进右出**；页顶一行「本页边界网表」；页角一行「本页电源/地」。
 
@@ -33,7 +33,7 @@
 |---|---|---|---|---|
 | MB-S1 | 电源入口与监控 | 24V→5V→3.3V；低电压检测 | AP1501A-50（U4）、L1 22µH、D2 PDS760、C26 680µF、ME6217C33（U3）、R17 20k/R20 3.3k、Q2、D4 | 入：`PWR_24V`、`GND`；出：`+5V`、`+3V3`、`PWR_LOW_N` |
 | MB-S2 | 主控最小系统 | RP2350B + QSPI + 晶振 + 复位/BOOT + SWD + USB | U1 RP2350B、U2 W25Q128JVPIQ、X1 12 MHz（C3/C4 10 pF）、L1 3.3µH、C1/C2 22µF、C5–C18 100 nF、RST/BOT 按键、H5（SWD）、USB1 Type-C、D1 USBLC6-2SC6、R1/R2 27Ω、R7/R8 5.1 kΩ | 入：`+3V3`；出：`+1V1`、`RUN`、`SS`、`SWCLK`、`SWDIO`、`QSPI_SS/SD0–3/SCLK`、`USB_DP/DN`、`XIN/XOUT` |
-| MB-S3 | 显示屏接口 | 4.0″ 480×320 SPI 模组（无触摸） | U37（1×14 排座）、背光开关管 + 限流电阻 | 入：`+5V`；出：`LCD_MISO`、`LCD_CS`、`LCD_SCK`、`LCD_MOSI`、`LCD_DC`、`LCD_RST`、`LCD_BL`；`T_CLK/T_CS/T_DIN/T_DO/T_IRQ` 悬空留测试点 |
+| MB-S3 | 显示屏接口 | 4.0″ 480×320 SPI 模组（无触摸） | U37（1×14 排座）、背光开关管 + 限流电阻 | 入：`+5V`；出：`SDO*`、`CS*`、`SCK*`、`SDI*`、`DC*`、`RESET*`、`LED*`；`T_CLK/T_CS/T_DIN/T_DO/T_IRQ` 悬空留测试点 |
 | MB-S4 | 按键接口 | 8 只按键，74HC165 并入串出 | U31 74HC165DR、KEY_0–7（TS665WS ×8）、R13/R14/R16/R18/R19/R21/R25/R26 10 kΩ、R27/R28 4.7 kΩ、H2 5 pin | 入：`+3V3`；出：`KEY_SHLD`、`KEY_CLK`、`KEY_QH`；页内：`KEY_0..KEY_7` |
 | MB-S5 | 配置存储 | 24C16 EEPROM，I2C0 | U5 24C16、R11/R12 4.7 kΩ、C27 100 nF | 出：`I2C_SDA`(20)、`I2C_SCL`(21)；A0–A2 接地 → 0x50，WP 接地可写 |
 | MB-S6 | 人机指示 | 蜂鸣器 + 状态 LED | Q1 8050、R22 1 kΩ、R23 10 kΩ、R24 1 kΩ、BR1 3.3 V 蜂鸣器；R5 1 kΩ、LED（NCD0603R1） | 出：`BUZZ_DRV`(42)、`LED_STAT`(25) |
@@ -54,8 +54,8 @@
 - 晶振两侧包地、≤10 mm；QSPI 四线等长；`RUN` 键复位，`SS` 键经 R4 1 kΩ 接地 = BOOTSEL。
 
 **MB-S3 显示屏接口**
-- U37：1 `+5V`、2 `GND`、3 `LCD_CS`、4 `LCD_RST`、5 `LCD_DC`、6 `LCD_MOSI`、7 `LCD_SCK`、8 `LCD_BL`、9 `LCD_MISO`、10–14 触摸 `T_*`（不接）。
-- `LCD_BL`=GPIO6（PWM3A）→ NPN/NMOS 低边开关 → 屏 LED* 脚；限流电阻按模组背光电流定。
+- U37：1 `+5V`、2 `GND`、3 `CS*`、4 `RESET*`、5 `DC*`、6 `SDI*`、7 `SCK*`、8 `LED*`、9 `SDO*`、10–14 触摸 `T_*`（不接）。
+- `LED*`=GPIO6（PWM3A）→ NPN/NMOS 低边开关 → 屏 LED* 脚；限流电阻按模组背光电流定。
 - 屏的 5V 走 1 mm 铜、单独从 C26 后取。
 
 **MB-S4 按键接口（74HC165）**
@@ -72,7 +72,7 @@
 
 **MB-S7 ADXL345**
 - 模块座 1×8：VCC/GND/CS/SCLK/MOSI/MISO/INT1/INT2；`ADXL_CS`=9、`ADXL_INT`=14，挂 SPI1（8/10/11）。旁边留 5 pin ICM-42688 兼容焊盘。
-- SPI1 走线 ≤50 mm，远离 LCD_SCK。
+- SPI1 走线 ≤50 mm，远离 SCK*。
 
 **MB-S8 隔离 RS485 + CAN**
 - RS485：ADM2483 + B0505S-1W；`UART0_TX`=28→DI、`UART0_RX`=29←RO、`RS485_DE`=27；A/B 各串 PTC + 并 SM712 + 120 Ω（跳线）+ 偏置 10 kΩ；隔离地 `GND_ISO`，隔离带 ≥8 mm、带下各层挖空。
@@ -83,7 +83,7 @@
   1 `DO_SER`、3 `DO_SRCLK`、5 `DO_RCLK`、7 `DO_EN`、9 `DI_PL_N`、11 `DI_CP`、13 `DI_QH`、
   15 `SPI1_SCK`、17 `SPI1_MOSI`、19 `SPI1_MISO`、21 `ADC_CS`、23 `ADC_DRDY`；2,4,…,24 `GND`。
 - **J1 不走电**（IO 板自取 24V→5V→3.3V）。
-- 测试点：+3V3、+5V、GND、`LCD_SCK`、`LCD_MOSI`、`SPI1_SCK`、`SPI1_MOSI`、`RS485_A/B`、`CANH/CANL`、`DO_SER`、`DI_QH`、`BUZZ_DRV`、`PWR_LOW_N`。
+- 测试点：+3V3、+5V、GND、`SCK*`、`SDI*`、`SPI1_SCK`、`SPI1_MOSI`、`RS485_A/B`、`CANH/CANL`、`DO_SER`、`DI_QH`、`BUZZ_DRV`、`PWR_LOW_N`。
 
 ---
 
@@ -133,7 +133,7 @@
 
 | 前缀 | 网络 | 源（页） | 宿（页） | 约束 |
 |---|---|---|---|---|
-| LCD_ | `LCD_MISO/CS/SCK/MOSI/DC/RST/BL` | MB-S2 脚 0–6 | MB-S3 | SPI0 组 0–3 |
+| 屏线 | `SDO*`(0)、`CS*`(1)、`SCK*`(2)、`SDI*`(3)、`DC*`(4)、`RESET*`(5)、`LED*`(6) | MB-S2 脚 0–6 | MB-S3 | SPI0 组 0–3；沿用旧网名 |
 | SPI1_ | `SPI1_MISO/SCK/MOSI` | MB-S2 脚 8/10/11 | MB-S7、MB-S8、MB-S9→J1→IO-S4 | 三从机共用，≤8 MHz；同一时刻只选一片 |
 | ADXL_ | `ADXL_CS`(9)、`ADXL_INT`(14) | MB-S2 | MB-S7 | 10 kΩ 上拉 |
 | ADC_ | `ADC_CS`(12)、`ADC_DRDY`(15) | MB-S2 | MB-S9→J1→IO-S4 | 经 ISO7741；隔离后名 `ADC_CS_ISO`、`ADC_DRDY_ISO` |
@@ -163,7 +163,7 @@
 
 | 旧名 | 新名 |
 |---|---|
-| `CS*` / `SCK*` / `SDI*` / `SDO*` / `DC*` / `RESET*` / `LED*`（屏 U37） | `LCD_CS` / `LCD_SCK` / `LCD_MOSI` / `LCD_MISO` / `LCD_DC` / `LCD_RST` / `LCD_BL` |
+| `CS*` / `SCK*` / `SDI*` / `SDO*` / `DC*` / `RESET*` / `LED*`（屏 U37） | **不改**：沿用旧网名（2026-12-20 定） |
 | `WARNING`（蜂鸣器） | `BUZZ_DRV` |
 | `SHDOW`（低电压检测） | `PWR_LOW_N` |
 | `IO0…IO47`（MCU 脚上的通用名） | 逐脚改语义名（同 §2 表） |

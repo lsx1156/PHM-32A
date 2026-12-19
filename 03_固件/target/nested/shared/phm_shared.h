@@ -113,6 +113,29 @@
 #define SH_TICKS_CNT1  (*(volatile unsigned int *)(SHARED_BASE + 0x150))
 #define SH_V_FLASH_BUSY (*(volatile unsigned int *)(SHARED_BASE + 0x154))
 #define SH_V_FLASH_ACK  (*(volatile unsigned int *)(SHARED_BASE + 0x158))
+
+/* --- M7-b: 参数下发通道 --------------------------------------------
+ * Core 1（HMI/Modbus 一侧）以 seqlock 方式写请求：SH_P_SEQ 写奇数 ->
+ * 写 SH_P_VAL(0..7) -> SH_P_SEQ 写偶数并 +1。Core 0 在心跳边界轮询，
+ * 读到偶数且 != ACK 即快照、校验；合法则应用并存 flash，非法则置 ERR
+ * 并保持旧值；处理完把该序号写回 SH_P_ACK。
+ */
+#define SH_P_SEQ     (*(volatile unsigned int *)(SHARED_BASE + 0x15C))
+#define SH_P_ACK     (*(volatile unsigned int *)(SHARED_BASE + 0x160))
+#define SH_P_ERR     (*(volatile unsigned int *)(SHARED_BASE + 0x164))
+#define SH_P_WORDS   8u
+#define SH_P_VAL(i)  (*(volatile int *)(SHARED_BASE + 0x168 + ((i) * 4u)))
+
+/* 参数表（下标即 SH_P_VAL 下标） */
+#define P_TEMP_WARN  0   /* 温度预警 °C，默认 60 */
+#define P_TEMP_ALARM 1   /* 温度报警 °C，默认 80 */
+#define P_VIB_WARN   2   /* 振动预警 mg，默认 50  (0.050 g) */
+#define P_VIB_ALARM  3   /* 振动报警 mg，默认 100 (0.100 g) */
+#define P_SCAN_MS    4   /* 扫描周期 ms，默认 10 */
+#define P_MB_ADDR    5   /* Modbus 站号，默认 1 */
+#define P_RSV0       6
+#define P_RSV1       7
+
 #define MAGIC_SCHED    0x53434844u  /* "SCHD" */
 
 #define MAGIC_FREERTOS    0x46524545u  /* "FREE" */
