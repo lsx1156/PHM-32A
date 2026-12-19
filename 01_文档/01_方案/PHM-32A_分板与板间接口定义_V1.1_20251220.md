@@ -27,7 +27,7 @@
 > 抽检：GPIO0=77、GPIO3=80、GPIO4=1、GPIO8=6、GPIO16=16、GPIO27=28、GPIO28=36、GPIO40_ADC0=49、GPIO41_ADC1=52、GPIO47_ADC7=58。
 
 | GPIO | QFN-80 | 网络名 | 方向 | 用途 / 约束 |
-|---|---|---|---|
+|---|---|---|---|---|
 | 0 | 77 | `LCD_MISO` | in | SPI0 RX ← 屏 SDO* |
 | 1 | 78 | `LCD_CS` | out | SPI0 CSN → 屏 CS* |
 | 2 | 79 | `LCD_SCK` | out | SPI0 SCK → 屏 SCK* |
