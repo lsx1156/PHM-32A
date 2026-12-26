@@ -95,6 +95,17 @@
 - 环境变量、逐条踩坑与构建命令：见 [内核构建环境说明](01_文档/02_内核/PHM-32A_内核构建环境说明_V1.0_20251207.md)
 - 上板：按住 BOOTSEL 上电 → 出现 `RPI-RP2` / `RP2350` U 盘 → 复制 `.uf2` → 串口 115200 查看 `PHM-32A nested kernel` 启动日志
 
+### 固件主机侧测试（CI）
+
+不依赖硬件的两套测试，GitHub Actions 在每次改动 `03_固件/**` 时自动运行（`.github/workflows/ci.yml`）：
+
+| 套件 | 脚本 | 内容 |
+|---|---|---|
+| 公共层 | `03_固件/公共/build_test.ps1` | `phm_test` 单元测试 + `phm_test_app` 业务闭环集成测试 |
+| 平台层 | `03_固件/平台层/build_test.ps1` | `phm_runner` 调度：10 ms scan / 80 ms vib / 100 ms temp / 长按 2 s，14 s 假板全链路 |
+
+平台层把「毫秒时基 + `phm_board_t` 回调」翻译成 `phm_app` 的 on_* 调用；上板时只需用真实驱动填满 9 个回调，`phm_app` 与 `phm_runner` 不改。详见 `03_固件/平台层/README.md`。
+
 ### 文档
 
 文档（原始 Word/PDF）由 `04_工具脚本/` 下的脚本从内容模块自动生成；公开版仅保留 Markdown 正文与生成器源码。

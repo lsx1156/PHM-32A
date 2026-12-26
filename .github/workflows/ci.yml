@@ -1,0 +1,28 @@
+name: firmware-host-tests
+
+on:
+  push:
+    paths:
+      - "03_固件/**"
+      - ".github/workflows/ci.yml"
+  pull_request:
+    paths:
+      - "03_固件/**"
+      - ".github/workflows/ci.yml"
+  workflow_dispatch:
+
+jobs:
+  host-tests:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 公共层单元 + 集成测试
+        shell: powershell
+        run: |
+          powershell -NoProfile -ExecutionPolicy Bypass -File "03_固件\公共\build_test.ps1"
+
+      - name: 平台层 runner 测试
+        shell: powershell
+        run: |
+          powershell -NoProfile -ExecutionPolicy Bypass -File "03_固件\平台层\build_test.ps1"
