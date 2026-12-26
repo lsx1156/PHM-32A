@@ -1,4 +1,7 @@
 # -*- coding: utf-8 -*-
+import os as _os
+_HERE = _os.path.dirname(_os.path.abspath(__file__))
+_REPO = _os.path.dirname(_HERE)
 """引脚表体检：复用合法性、重复占用、ADC 通道、文档一致性。
 
 用法：python check_pins.py
@@ -14,8 +17,8 @@ FAIL = []
 WARN = []
 
 DOCS = [
-    r"<REPO>\04_工具脚本\content_sch.py",
-    r"<REPO>\01_文档\01_方案\PHM-32A_分板与板间接口定义_V0.9_20251207.md",
+    _REPO + r"\04_工具脚本\content_sch.py",
+    _REPO + r"\01_文档\01_方案\PHM-32A_分板与板间接口定义_V0.9_20251207.md",
 ]
 
 

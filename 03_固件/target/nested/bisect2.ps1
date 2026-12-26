@@ -2,8 +2,9 @@
 # 判据：串口出现 "core1 launched entry=0x10100049" 说明新核 1 镜像真的进了 flash
 #       （c1_sched 那版是 0x10100195，看到它就说明第二段没写进去）。
 $ErrorActionPreference = 'Continue'
-$base = '<REPO>\03_固件\target\nested'
-$log  = '<REPO>\05_记录\实验数据\bisect_log2.txt'
+$repo = (Resolve-Path (Join-Path $PSScriptRoot '..\..\..')).Path
+$base = ($repo + '\03_固件\target\nested')
+$log  = ($repo + '\05_记录\实验数据\bisect_log2.txt')
 New-Item -ItemType Directory -Force -Path (Split-Path $log) | Out-Null
 
 $variants = @(

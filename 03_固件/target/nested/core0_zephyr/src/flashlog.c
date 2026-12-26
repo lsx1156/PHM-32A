@@ -56,6 +56,7 @@ static struct logrec g_rec;
 static struct logrec g_page[REC_PER_PAGE];
 static uint32_t g_page_fill;
 static uint32_t g_next_slot;
+static int g_log_full_warned;
 
 static inline const struct logrec *slot_ptr(uint32_t i)
 {
@@ -186,6 +187,13 @@ int flashlog_append(uint32_t uptime_s, uint32_t ticks, uint32_t jit_max,
 		    uint32_t jit_min, uint32_t torn, uint32_t err)
 {
 	if (g_next_slot >= REC_MAX) {
+		/* 日志区写满（896 条 x 64 B / 56 KB）。调用方过去 (void) 丢弃了 -1，
+		 * 长稳测试的落盘证据会静默中断，所以这里只告警一次并让 [hb] 能读到状态。 */
+		if (g_log_full_warned == 0) {
+			g_log_full_warned = 1;
+			printk("[flog] full: reached REC_MAX=%u, further records dropped\n",
+			       (unsigned)REC_MAX);
+		}
 		return -1;
 	}
 
@@ -220,6 +228,11 @@ int flashlog_append(uint32_t uptime_s, uint32_t ticks, uint32_t jit_max,
 uint32_t flashlog_next_slot(void)
 {
 	return g_next_slot;
+}
+
+int flashlog_full(void)
+{
+	return (g_next_slot >= REC_MAX) ? 1 : 0;
 }
 
 /* ---------------- 参数块：A/B 双页，写另一页后成为最新 ---------------- */

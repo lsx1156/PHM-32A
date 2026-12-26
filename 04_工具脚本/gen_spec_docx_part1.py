@@ -1,4 +1,7 @@
 # -*- coding: utf-8 -*-
+import os as _os
+_HERE = _os.path.dirname(_os.path.abspath(__file__))
+_REPO = _os.path.dirname(_HERE)
 """生成《PHM-32A 设备状态监测与故障预警终端　架构设计规范 (v0.1)》Word 文档 —— 骨架部分。"""
 import re
 from docx import Document
@@ -8,7 +11,7 @@ from docx.enum.table import WD_TABLE_ALIGNMENT, WD_ALIGN_VERTICAL
 from docx.oxml.ns import qn
 from docx.oxml import OxmlElement
 
-OUT = r"<REPO>\01_文档\00_规范\PHM-32A_架构设计规范_V0.3_20251206.docx"
+OUT = _REPO + r"\01_文档\00_规范\PHM-32A_架构设计规范_V0.3_20251206.docx"
 
 HEI = "黑体"
 SONG = "宋体"

@@ -1,10 +1,13 @@
 # -*- coding: utf-8 -*-
+import os as _os
+_HERE = _os.path.dirname(_os.path.abspath(__file__))
+_REPO = _os.path.dirname(_HERE)
 """生成 PHM-32A 主控板补画网表（Markdown + CSV）。"""
 import csv
 import io
 import os
 
-OUT = r"<REPO>\01_文档\03_原理图"
+OUT = _REPO + r"\01_文档\03_原理图"
 MD = os.path.join(OUT, "PHM-32A_主控板_补画网表_V1.0_20251220.md")
 CSV = os.path.join(OUT, "PHM-32A_主控板_补画网表_V1.0_20251220.csv")
 

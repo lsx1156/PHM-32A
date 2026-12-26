@@ -1,4 +1,7 @@
 # -*- coding: utf-8 -*-
+import os as _os
+_HERE = _os.path.dirname(_os.path.abspath(__file__))
+_REPO = _os.path.dirname(_HERE)
 """统计 soak 日志：心跳数、重启、uptime 连续性、抖动分布，输出 markdown 摘要。"""
 import io
 import re
@@ -6,8 +9,8 @@ import sys
 from datetime import datetime
 from statistics import mean
 
-LOG = r"<REPO>\05_记录\实验数据\soak_sched.log"
-OUT = r"<REPO>\05_记录\实验数据\soak_report.md"
+LOG = _REPO + r"\05_记录\实验数据\soak_sched.log"
+OUT = _REPO + r"\05_记录\实验数据\soak_report.md"
 
 lines = io.open(LOG, encoding="utf-8-sig", errors="replace").read().splitlines()
 if not lines:

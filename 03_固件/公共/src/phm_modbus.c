@@ -21,6 +21,8 @@ void phm_mb_init(phm_mb_t *mb, uint8_t slave_addr)
     mb->reg[PHM_REG_TH_TEMP_WARN] = (uint16_t)(PHM_TEMP_WARN_C * 10.0f);
     mb->reg[PHM_REG_TH_TEMP_ALARM] = (uint16_t)(PHM_TEMP_ALARM_C * 10.0f);
     mb->reg[PHM_REG_FW_VER] = 0x0110u; /* V1.1 */
+    mb->reg[PHM_REG_SN_LO] = (uint16_t)(PHM_SN & 0xFFFFu);
+    mb->reg[PHM_REG_SN_HI] = (uint16_t)((PHM_SN >> 16) & 0xFFFFu);
 }
 
 uint16_t phm_mb_crc16(const uint8_t *buf, uint32_t len)
@@ -105,6 +107,11 @@ uint32_t phm_mb_handle(phm_mb_t *mb, const uint8_t *req, uint32_t req_len,
         if (((uint32_t)start + qty) > PHM_MB_REG_COUNT) {
             return put_exception(rsp, rsp_cap, addr, func, MB_EX_ILLEGAL_ADDRESS);
         }
+        /* 响应长度 = 地址+功能码+字节数 (3) + 2*qty + CRC (2) = 5 + 2*qty。
+         * 调用方缓冲不够时不写缓冲区（否则越界），直接不应答。 */
+        if (rsp_cap < (5u + ((uint32_t)qty * 2u))) {
+            return 0u;
+        }
         rsp[0] = addr;
         rsp[1] = func;
         rsp[2] = (uint8_t)(qty * 2u);
@@ -133,6 +140,12 @@ uint32_t phm_mb_handle(phm_mb_t *mb, const uint8_t *req, uint32_t req_len,
         start = (uint16_t)(((uint16_t)req[2] << 8) | req[3]);
         qty = (uint16_t)(((uint16_t)req[4] << 8) | req[5]);
         if ((qty == 0u) || (qty > 123u) || (req[6] != (uint8_t)(qty * 2u))) {
+            return put_exception(rsp, rsp_cap, addr, func, MB_EX_ILLEGAL_VALUE);
+        }
+        /* 帧长必须与数量一致：地址(1)+功能码(1)+起始(2)+数量(2)+字节数(1)
+         * +数据(2*qty)+CRC(2) = 9 + 2*qty。缺这条校验时截短的合法 CRC 帧
+         * 会越界读入相邻内存并写进寄存器（可经 0x03 读回）。 */
+        if (req_len != (9u + ((uint32_t)qty * 2u))) {
             return put_exception(rsp, rsp_cap, addr, func, MB_EX_ILLEGAL_VALUE);
         }
         if (((uint32_t)start + qty) > PHM_MB_REG_COUNT) {

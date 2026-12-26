@@ -51,8 +51,13 @@ typedef struct {
     float temp_hist[PHM_TREND_WIN];
     uint8_t temp_idx;
     uint8_t temp_cnt;
+    phm_thresh_t th;          /* 生效阈值：运行期唯一真源（Modbus 写入后由业务层更新） */
 } phm_alarm_t;
 
+/* 用 phm_config.h 的编译期默认值填满阈值表 */
+void phm_thresh_defaults(phm_thresh_t *th);
+
+/* 初始化状态机。th==NULL 时取 phm_config.h 的默认阈值。 */
 void phm_alarm_init(phm_alarm_t *a, const phm_thresh_t *th);
 
 /**

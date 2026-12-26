@@ -1,4 +1,7 @@
 # -*- coding: utf-8 -*-
+import os as _os
+_HERE = _os.path.dirname(_os.path.abspath(__file__))
+_REPO = _os.path.dirname(_HERE)
 """内核选型论证用图：雷达图 + 三种权重情景下的加权得分（含 C' 双内核 AMP）。"""
 import matplotlib
 matplotlib.use("Agg")
@@ -15,7 +18,7 @@ for name in ("Microsoft YaHei", "SimHei"):
         continue
 plt.rcParams["axes.unicode_minus"] = False
 
-OUT = r"<REPO>\04_工具脚本\figs\fig3_kernel.png"
+OUT = _REPO + r"\04_工具脚本\figs\fig3_kernel.png"
 
 dims = ["双核能力", "外设/显示\n驱动", "实时性", "内存占用", "开发效率", "任务书一致性"]
 labels = [d.replace("\n", "") for d in dims]

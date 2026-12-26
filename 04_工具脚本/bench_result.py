@@ -1,4 +1,7 @@
 # -*- coding: utf-8 -*-
+import os as _os
+_HERE = _os.path.dirname(_os.path.abspath(__file__))
+_REPO = _os.path.dirname(_HERE)
 """写 BENCH-1 双版本对比结果并提交。用法：bench_result.py "<bench 行>" "<bench2 行>" """
 import io
 import os
@@ -7,7 +10,7 @@ import subprocess
 import sys
 from datetime import datetime
 
-ROOT = r"<REPO>"
+ROOT = _REPO + r""
 OUT = os.path.join(ROOT, r"05_记录\实验数据\bench_AB_result.md")
 
 b1 = sys.argv[1] if len(sys.argv) > 1 else ""

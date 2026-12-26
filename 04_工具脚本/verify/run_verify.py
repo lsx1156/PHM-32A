@@ -18,6 +18,8 @@ PHM-32A 在板验证（一条龙）：采集 → 判据 → 报告。
     C5 长稳速率  拍数增长 100 ± 2 拍/秒（10 ms 周期）
 """
 import argparse
+import os as _os
+_REPO = _os.path.dirname(_os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
 import datetime as dt
 import json
 import os
@@ -27,7 +29,7 @@ import time
 
 import serial
 
-ROOT = r"<REPO>"
+ROOT = _REPO + r""
 OUTDIR = os.path.join(ROOT, "05_记录", "验证")
 
 HB = re.compile(

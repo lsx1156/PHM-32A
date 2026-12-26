@@ -1,4 +1,7 @@
 # -*- coding: utf-8 -*-
+import os as _os
+_HERE = _os.path.dirname(_os.path.abspath(__file__))
+_REPO = _os.path.dirname(_HERE)
 """统一构建脚本：把 helper 头与正文/内容拼装成生成器，再执行。
 
 用法（在 04_工具脚本 目录下）：
@@ -20,7 +23,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ARCH = os.path.join(HERE, "gen_arch_docx.py")
 MARK = "# ---------------------------------------------------------------- 封面"
 
-ROOT = r"<REPO>\01_文档"
+ROOT = _REPO + r"\01_文档"
 OUTS = {
     "kernel": (os.path.join(ROOT, r"02_内核\PHM-32A_内核选型论证_Zephyr与FreeRTOS_V1.0_20251206.docx"),
                "PHM-32A 设备状态监测与故障预警终端　内核选型论证"),

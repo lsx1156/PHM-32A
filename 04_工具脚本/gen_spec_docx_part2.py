@@ -1,7 +1,10 @@
 # -*- coding: utf-8 -*-
+import os as _os
+_HERE = _os.path.dirname(_os.path.abspath(__file__))
+_REPO = _os.path.dirname(_HERE)
 """生成《工业级 PLC-HMI 一体化设备架构设计规范指导 (v0.1)》—— 正文部分。"""
 import sys
-sys.path.insert(0, r"<REPO>\doc")
+sys.path.insert(0, _HERE)
 
 import gen_spec_docx_part1 as base
 

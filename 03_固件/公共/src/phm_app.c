@@ -18,6 +18,23 @@ static uint16_t to_u16(float v, float scale, uint16_t max)
     return (uint16_t)(x + 0.5f);
 }
 
+/* 阈值唯一真源是 Modbus 寄存器表：每次写请求之后把它反序列化进报警器。
+ * 寄存器定标：速度/加速度 x100，温度 x10（见 phm_modbus.h）。 */
+static void app_load_thresholds(phm_app_t *app)
+{
+    const uint16_t *r = app->mb.reg;
+    phm_thresh_t th;
+
+    th.vel_warn_mm_s = (float)r[PHM_REG_TH_VEL_WARN] / 100.0f;
+    th.vel_alarm_mm_s = (float)r[PHM_REG_TH_VEL_ALARM] / 100.0f;
+    th.acc_warn_g = (float)r[PHM_REG_TH_ACC_WARN] / 100.0f;
+    th.acc_alarm_g = (float)r[PHM_REG_TH_ACC_ALARM] / 100.0f;
+    th.temp_warn_c = (float)r[PHM_REG_TH_TEMP_WARN] / 10.0f;
+    th.temp_alarm_c = (float)r[PHM_REG_TH_TEMP_ALARM] / 10.0f;
+    th.trend_warn_c_per_min = app->alarm.th.trend_warn_c_per_min; /* 趋势阈值无寄存器 */
+    app->alarm.th = th;
+}
+
 void phm_app_init(phm_app_t *app, const phm_board_t *board, uint32_t log_base, uint32_t log_sectors)
 {
     (void)memset(app, 0, sizeof(*app));
@@ -26,6 +43,7 @@ void phm_app_init(phm_app_t *app, const phm_board_t *board, uint32_t log_base, u
     phm_alarm_init(&app->alarm, NULL);
     phm_plc_init(&app->plc);
     phm_mb_init(&app->mb, PHM_MB_SLAVE_ADDR);
+    app_load_thresholds(app);
     if (board->flash != NULL) {
         (void)phm_log_init(&app->log, board->flash, log_base, log_sectors);
     }
@@ -129,11 +147,26 @@ uint32_t phm_app_on_modbus(phm_app_t *app, const uint8_t *req, uint32_t len,
                            uint8_t *rsp, uint32_t cap)
 {
     uint32_t n;
+    uint16_t cmd;
 
     phm_app_sync_regs(app);
     n = phm_mb_handle(&app->mb, req, len, rsp, cap);
-    if ((n >= 8u) && (rsp[1] == 0x06u)) {
-        /* 阈值写入后立即生效：寄存器表就是唯一真源 */
+
+    /* 阈值写入后立即生效：寄存器表就是唯一真源（0x06/0x10 写后重新反序列化） */
+    app_load_thresholds(app);
+
+    /* 控制命令：写 1 = 报警确认，2 = 清除报警锁存；处理完清零，一次有效 */
+    cmd = app->mb.reg[PHM_REG_CMD];
+    if (cmd != 0u) {
+        app->mb.reg[PHM_REG_CMD] = 0u;
+        if (cmd == 1u) {
+            (void)phm_alarm_ack(&app->alarm);
+        } else if (cmd == 2u) {
+            if (app->alarm.state == PHM_ST_ACK) {
+                app->alarm.latched = false;
+            }
+        }
+        phm_app_sync_regs(app);
     }
     return n;
 }

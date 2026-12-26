@@ -131,6 +131,16 @@ bool phm_log_append(phm_log_t *log, const phm_record_t *rec)
     if ((log == NULL) || (rec == NULL)) {
         return false;
     }
+    if (log->count == 0u) {
+        /* 上电后的第一次写入：环形区里可能残留上一次运行的数据。NOR 只能
+           1->0 地编程，不能直接覆盖已经写过字的扇区，所以先从扇区 0 开头、
+           先擦再写（RAM 状态在掉电后归零，不擦就直接写会写坏记录）。 */
+        if (!log->flash->erase(log->flash->ctx, 0u)) {
+            return false;
+        }
+        log->sector = 0u;
+        log->slot = 0u;
+    }
     if (log->slot >= PHM_RECORD_PER_SECTOR) {
         /* 进入新扇区：先擦掉这一格（它装着最老的记录），再写 */
         uint32_t next = (log->sector + 1u) % log->sectors;
@@ -160,9 +170,20 @@ bool phm_log_read(const phm_log_t *log, uint32_t age, phm_record_t *rec)
     uint32_t remaining;
     uint32_t slot;
     uint32_t sector;
+    uint32_t retained;
     uint8_t buf[PHM_RECORD_SIZE];
 
     if ((log == NULL) || (rec == NULL) || (age >= log->count)) {
+        return false;
+    }
+    /* 环形区实际保留的条数：当前扇区已写的 slot 条，加上此前最多
+       sectors-1 个写满的扇区。count 是累计写入数，会超过保留容量；
+       只按 age<count 判越界，就会把已被擦除/覆写的物理槽位当成有效记录返回。 */
+    retained = ((log->sectors - 1u) * PHM_RECORD_PER_SECTOR) + log->slot;
+    if (retained > log->count) {
+        retained = log->count;
+    }
+    if (age >= retained) {
         return false;
     }
     /* 从最新一条往回数 age 条：写入位置之前是 count-1-age 处的记录 */

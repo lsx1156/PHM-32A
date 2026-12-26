@@ -1,10 +1,13 @@
 # -*- coding: utf-8 -*-
+import os as _os
+_HERE = _os.path.dirname(_os.path.abspath(__file__))
+_REPO = _os.path.dirname(_HERE)
 """LCEDA .esch2 → 几何网表（v2：NET 通过 parentId=wireId 附着；Global Net Name 来自 Power flag）。"""
 import io, json, math
 from collections import defaultdict
 
-SRC = r"<REPO>\02_硬件\PCB\PHM-32A\sch\Schematic1\P1.esch2"
-OUT = r"<REPO>\05_记录\临时\eda_netlist.txt"
+SRC = _REPO + r"\02_硬件\PCB\PHM-32A\sch\Schematic1\P1.esch2"
+OUT = _REPO + r"\05_记录\临时\eda_netlist.txt"
 
 
 def parse_line(l):

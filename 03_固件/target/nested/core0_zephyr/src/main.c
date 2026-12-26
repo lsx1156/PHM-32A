@@ -58,6 +58,7 @@ int flashparam_save(const int32_t *vals, uint32_t seq);
 int flashlog_append(uint32_t uptime_s, uint32_t ticks, uint32_t jit_max,
                     uint32_t jit_min, uint32_t torn, uint32_t err);
 uint32_t flashlog_next_slot(void);
+int flashlog_full(void);
 
 static const struct gpio_dt_spec led = GPIO_DT_SPEC_GET(DT_ALIAS(led0), gpios);
 
@@ -625,10 +626,10 @@ int main(void)
 				                      SH_SCHED_MIN, SH_V_SNAP_TORN, SH_V_ERROR);
 			}
 		}
-		printk("[hb] snap_seen=%u pushed=%u torn=%u ticks=%u runs=%u jit_min=%u jit_max=%u uptime=%u\n",
+		printk("[hb] snap_seen=%u pushed=%u torn=%u ticks=%u runs=%u jit_min=%u jit_max=%u uptime=%u log_full=%u\n",
 		       SH_V_SNAP_SEEN, SH_V_RX_PUSHED, SH_V_SNAP_TORN,
 		       SH_V_APP_TICKS, SH_TASK_RUNS, SH_SCHED_MIN, SH_SCHED_MAX,
-		       (unsigned int)k_uptime_get_32());
+		       (unsigned int)k_uptime_get_32(), (unsigned)flashlog_full());
 	}
 	return 0;
 }

@@ -1,4 +1,7 @@
 # -*- coding: utf-8 -*-
+import os as _os
+_HERE = _os.path.dirname(_os.path.abspath(__file__))
+_REPO = _os.path.dirname(_HERE)
 """生成《PLC-HMI 一体化终端双核架构与可行性论证 v1.0》."""
 import re
 from docx import Document
@@ -8,9 +11,9 @@ from docx.enum.table import WD_TABLE_ALIGNMENT, WD_ALIGN_VERTICAL
 from docx.oxml.ns import qn
 from docx.oxml import OxmlElement
 
-OUT = r"<REPO>\01_文档\02_内核\PHM-32A_双核架构与可行性论证_V1.0_20251205.docx"
-FIG1 = r"<REPO>\04_工具脚本\figs\fig1_arch.png"
-FIG2 = r"<REPO>\04_工具脚本\figs\fig2_timeline.png"
+OUT = _REPO + r"\01_文档\02_内核\PHM-32A_双核架构与可行性论证_V1.0_20251205.docx"
+FIG1 = _REPO + r"\04_工具脚本\figs\fig1_arch.png"
+FIG2 = _REPO + r"\04_工具脚本\figs\fig2_timeline.png"
 
 HEI, SONG, KAI, MONO = "黑体", "宋体", "楷体", "Consolas"
 TEXT_W = 15.8

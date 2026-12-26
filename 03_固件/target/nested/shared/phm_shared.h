@@ -107,10 +107,13 @@
  * 顺序: CSR, RVR, CVR, ICSR, SHPR3, PRIMASK, BASEPRI */
 #define SH_SCS_PRE(i)  (*(volatile unsigned int *)(SHARED_BASE + 0x114 + ((i) * 4u)))
 #define SH_SCS_POST(i) (*(volatile unsigned int *)(SHARED_BASE + 0x130 + ((i) * 4u)))
-/* RP2350 TICKS：核 1 的 tick 生成器状态。RUNNING 位为 1 表示参考时钟在跑。 */
-#define SH_TICKS_CTRL  (*(volatile unsigned int *)(SHARED_BASE + 0x148))
-#define SH_TICKS_CNT0  (*(volatile unsigned int *)(SHARED_BASE + 0x14C))
-#define SH_TICKS_CNT1  (*(volatile unsigned int *)(SHARED_BASE + 0x150))
+/* RP2350 TICKS：核 1 的 tick 生成器状态。RUNNING 位为 1 表示参考时钟在跑。
+ * 注意：这三字过去放在 0x148..0x150，与 SH_SCS_POST(6)（0x130 + 6*4）同址，
+ * 导致 [ticks] 的 proc1_ctrl 被 SCS 快照覆盖恒为 0。现已挪到 SH_P_VAL 之后
+ * （0x188 起），并在文件末尾加了编译期防重叠断言。 */
+#define SH_TICKS_CTRL  (*(volatile unsigned int *)(SHARED_BASE + 0x188))
+#define SH_TICKS_CNT0  (*(volatile unsigned int *)(SHARED_BASE + 0x18C))
+#define SH_TICKS_CNT1  (*(volatile unsigned int *)(SHARED_BASE + 0x190))
 #define SH_V_FLASH_BUSY (*(volatile unsigned int *)(SHARED_BASE + 0x154))
 #define SH_V_FLASH_ACK  (*(volatile unsigned int *)(SHARED_BASE + 0x158))
 
@@ -143,5 +146,19 @@
 /* --- magic values --------------------------------------------------- */
 #define MAGIC_ALIVE   0xC0DE1234u
 #define MAGIC_CORE1   0x00000001u
+
+/* --- 编译期防重叠自检 -----------------------------------------------
+ * 每一块必须在下一块开始之前结束。新增/挪动偏移时若撞车，这里直接编译失败，
+ * 而不是等上板后看到 [ticks] 恒为 0 再来猜。
+ * 注：上面从 0x148 起的注释用“0x188 起”的新位置。 */
+#if (0x130u + (7u * 4u)) > 0x154u
+#error "SH_SCS_POST(0..6) overlaps SH_V_FLASH_BUSY"
+#endif
+#if (0x168u + (8u * 4u)) > 0x188u
+#error "SH_P_VAL(0..7) overlaps SH_TICKS_CTRL"
+#endif
+#if (0x188u + (3u * 4u)) > 0x6000u
+#error "SH_TICKS_* runs past the end of the shared page"
+#endif
 
 #endif /* PHM_SHARED_H */

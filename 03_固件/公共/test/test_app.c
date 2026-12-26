@@ -149,6 +149,30 @@ int main(void)
 
     (void)printf("  记录回读: 最新 seq=%u\n", (unsigned)phm_log_count(&app.log));
 
+
+    /* issue #1 M2/M3：Modbus 写阈值立即进入报警器；CMD 命令处理并自清零 */
+    {
+        uint8_t req[16], rsp[16];
+        uint16_t crc;
+        uint32_t n;
+        req[0] = PHM_MB_SLAVE_ADDR; req[1] = 0x06u; req[2] = 0u; req[3] = (uint8_t)PHM_REG_TH_TEMP_WARN;
+        req[4] = 0u; req[5] = 200u;   /* 20.0 C */
+        crc = phm_mb_crc16(req, 6u); req[6] = (uint8_t)(crc & 0xFFu); req[7] = (uint8_t)(crc >> 8);
+        n = phm_app_on_modbus(&app, req, 8u, rsp, sizeof(rsp));
+        if ((n != 8u) || (app.alarm.th.temp_warn_c < 19.99f)) {
+            (void)printf("  [FAIL] Modbus 阈值写入未进入判据（M2）\n");
+            return 1;
+        }
+        /* CMD=2：ACK 状态下清除锁存，且寄存器自清零 */
+        req[3] = (uint8_t)PHM_REG_CMD; req[4] = 0u; req[5] = 2u;
+        crc = phm_mb_crc16(req, 6u); req[6] = (uint8_t)(crc & 0xFFu); req[7] = (uint8_t)(crc >> 8);
+        n = phm_app_on_modbus(&app, req, 8u, rsp, sizeof(rsp));
+        if ((n != 8u) || (app.mb.reg[PHM_REG_CMD] != 0u)) {
+            (void)printf("  [FAIL] CMD 命令未处理或未清零（M3）\n");
+            return 1;
+        }
+    }
+
     (void)printf("结果: 全部通过\n");
     return 0;
 }

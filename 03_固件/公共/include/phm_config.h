@@ -54,6 +54,9 @@
 #define PHM_MB_SLAVE_ADDR        1u
 #define PHM_MB_MAX_ADU           256u
 #define PHM_MB_BAUD              115200u
+/* 设备序列号（Modbus 19/20 寄存器读它）。默认值仅作占位编号，
+ * 量产时以出厂序列（见《架构设计规范》PHM32A-YYMMDD-NNN）替换。 */
+#define PHM_SN                   0x50483241u   /* ASCII "PH2A" */
 
 /* ---------- 编译期自检 ---------- */
 #if (PHM_VIB_FRAME_LEN & (PHM_VIB_FRAME_LEN - 1u)) != 0u

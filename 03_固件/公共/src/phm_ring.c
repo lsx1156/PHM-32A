@@ -55,8 +55,9 @@ uint32_t phm_ring_write(phm_ring_t *r, const void *src, uint32_t len)
     const uint8_t *in = (const uint8_t *)src;
 
     if (len > space) {
-        /* 整段拒绝，防止上游把一帧拆成两半导致下游解析错位 */
-        r->dropped += len - space;
+        /* 整段拒绝，防止上游把一帧拆成两半导致下游解析错位。
+           被丢弃的是整帧 len 字节，不是 len-space（space 那部分也一起没写进去）。 */
+        r->dropped += len;
         return 0u;
     }
     pos = r->head;

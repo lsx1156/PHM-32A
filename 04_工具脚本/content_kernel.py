@@ -1,7 +1,10 @@
 # -*- coding: utf-8 -*-
+import os as _os
+_HERE = _os.path.dirname(_os.path.abspath(__file__))
+_REPO = _os.path.dirname(_HERE)
 """《内核选型论证：Zephyr 与 FreeRTOS SMP》正文（由 gen_kernel_docx.py 拼接执行）。"""
 
-FIG3 = r"<REPO>\04_工具脚本\figs\fig3_kernel.png"
+FIG3 = _REPO + r"\04_工具脚本\figs\fig3_kernel.png"
 
 # ---------------------------------------------------------------- 封面
 blank(2)

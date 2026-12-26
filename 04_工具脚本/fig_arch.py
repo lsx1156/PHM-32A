@@ -1,4 +1,7 @@
 # -*- coding: utf-8 -*-
+import os as _os
+_HERE = _os.path.dirname(_os.path.abspath(__file__))
+_REPO = _os.path.dirname(_HERE)
 """生成《双核架构方案与可行性论证》插图（按最终排版尺寸 6.2 in 设计，保证字够大）。"""
 import matplotlib
 matplotlib.use("Agg")
@@ -15,8 +18,8 @@ for name in ("Microsoft YaHei", "SimHei"):
         continue
 plt.rcParams["axes.unicode_minus"] = False
 
-OUT1 = r"<REPO>\04_工具脚本\figs\fig1_arch.png"
-OUT2 = r"<REPO>\04_工具脚本\figs\fig2_timeline.png"
+OUT1 = _REPO + r"\04_工具脚本\figs\fig1_arch.png"
+OUT2 = _REPO + r"\04_工具脚本\figs\fig2_timeline.png"
 
 C0, C0E = "#DCE9F7", "#2F5C8F"
 C1, C1E = "#FBE6D4", "#A9631E"

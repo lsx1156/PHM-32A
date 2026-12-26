@@ -20,7 +20,12 @@ while ((Get-Date) -lt $deadline) {
 if (-not $vol) { Write-Host "TIMEOUT: BOOTSEL volume not found"; exit 2 }
 
 Write-Host "BOOTSEL volume: $vol"
-(Get-Content ("{0}\INFO_UF2.TXT" -f $vol) -ErrorAction SilentlyContinue) -join ' | ' | Write-Host
+$info = (Get-Content ("{0}\INFO_UF2.TXT" -f $vol) -ErrorAction SilentlyContinue) -join ' | '
+Write-Host $info
+if ($info -notmatch 'RP2350') {
+    Write-Host "WRONG BOARD: this BOOTSEL volume is not an RP2350 (probe still in BOOTSEL?)"
+    exit 4
+}
 
 if (-not (Test-Path $Uf2)) { Write-Host "MISSING UF2: $Uf2"; exit 3 }
 

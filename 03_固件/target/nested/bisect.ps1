@@ -1,8 +1,9 @@
 # 盲二分驱动：每个变体等一次 BOOTSEL，烧写、抓串口、落盘日志。
 # 用法：powershell -File bisect.ps1
 $ErrorActionPreference = 'Continue'
-$base = '<REPO>\03_固件\target\nested'
-$log  = '<REPO>\05_记录\实验数据\bisect_log.txt'
+$repo = (Resolve-Path (Join-Path $PSScriptRoot '..\..\..')).Path
+$base = ($repo + '\03_固件\target\nested')
+$log  = ($repo + '\05_记录\实验数据\bisect_log.txt')
 New-Item -ItemType Directory -Force -Path (Split-Path $log) | Out-Null
 
 $variants = @(

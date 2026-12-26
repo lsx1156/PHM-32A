@@ -75,6 +75,12 @@ static void test_ring(void)
     }
     CHECK(phm_ring_write(&r, in, sizeof(in)) == 0u, "空间不足整段拒绝");
     CHECK(r.dropped == sizeof(in), "丢弃计数准确");
+    /* issue #1 m1：写 200 后剩 56，再写 64 被整段拒绝 → 丢弃计数应为 64 而非 8 */
+    phm_ring_init(&r, mem, sizeof(mem));
+    (void)phm_ring_write(&r, in, 200u);
+    CHECK(phm_ring_write(&r, in, sizeof(in)) == 0u, "剩余空间不足时整段拒绝");
+    CHECK(r.dropped == sizeof(in), "丢弃计数按整帧 len 计");
+
 }
 
 /* ---------------- 振动特征 ---------------- */
@@ -157,6 +163,13 @@ static void test_alarm(void)
     }
     CHECK(phm_alarm_trend(&a) > 0.9f, "趋势斜率约 1.2 ℃/min");
     CHECK((a.code & PHM_CODE_TREND_WARN) != 0u, "趋势预警置位");
+    /* issue #1 M1：再喂 10 个采样让环形温度窗外绕一圈，斜率仍应为 +1.2 ℃/min */
+    for (i = 0u; i < PHM_TREND_WIN; i++) {
+        float t2 = 30.0f + (0.02f * (float)(PHM_TREND_WIN + i));
+        (void)phm_alarm_update(&a, &f, t2);
+    }
+    CHECK(phm_alarm_trend(&a) > 0.9f, "回绕后趋势斜率仍约 1.2 ℃/min");
+
 }
 
 /* ---------------- 记录与 Flash 环形 ---------------- */
@@ -232,7 +245,12 @@ static void test_record(void)
     g_erase_cnt = 0u;
     CHECK(phm_log_init(&log, &fl, 0u, FAKE_SECTORS), "日志区初始化");
 
-    for (i = 1u; i <= total; i++) {
+    g_erase_cnt = 0u;
+    rec.seq = 1u;
+    rec.timestamp = 10u;
+    CHECK(phm_log_append(&log, &rec), "首次追加");
+    CHECK(g_erase_cnt == 1u, "首次写入先擦扇区 0（M6）");
+    for (i = 2u; i <= total; i++) {
         rec.seq = i;
         rec.timestamp = i * 10u;
         CHECK(phm_log_append(&log, &rec), "追加记录");
@@ -242,6 +260,14 @@ static void test_record(void)
     CHECK(phm_log_read(&log, 0u, &rd) && (rd.seq == total), "读到最新一条");
     CHECK(phm_log_read(&log, 1u, &rd) && (rd.seq == total - 1u), "读到次新一条");
     CHECK(!phm_log_read(&log, total, &rd), "越界读取被拒绝");
+    {
+        uint32_t retained = ((log.sectors - 1u) * PHM_RECORD_PER_SECTOR) + log.slot;
+        if (retained > log.count) retained = log.count;
+        CHECK(retained < total, "样本确实发生了覆写");
+        CHECK(phm_log_read(&log, retained - 1u, &rd), "仍保留的最旧一条可读");
+        CHECK(!phm_log_read(&log, retained, &rd), "已被覆写的旧记录不可读（M7）");
+    }
+
 }
 
 /* ---------------- Modbus ---------------- */
@@ -296,6 +322,25 @@ static void test_modbus(void)
     n = build_req(req, 0x03u, PHM_MB_REG_COUNT, 1u, 0u);
     n = phm_mb_handle(&mb, req, n, rsp, sizeof(rsp));
     CHECK((n == 5u) && ((rsp[1] & 0x80u) != 0u) && (rsp[2] == 0x02u), "越界地址返回异常码 02");
+
+    /* issue #1 M3：FW_VER / SN 寄存器应已填 */
+    CHECK(mb.reg[PHM_REG_FW_VER] != 0u, "固件版本寄存器已填（M3）");
+    CHECK((((uint32_t)mb.reg[PHM_REG_SN_HI] << 16) | mb.reg[PHM_REG_SN_LO]) == PHM_SN, "序列号寄存器已填（M3）");
+
+    /* issue #1 M5：响应缓冲不足时返回 0，不越界写 */
+    n = build_req(req, 0x03u, 0u, 2u, 0u);
+    CHECK(phm_mb_handle(&mb, req, n, rsp, 4u) == 0u, "响应缓冲不足时不应答（M5）");
+
+    /* issue #1 M4：0x10 少一个数据字的截短帧（CRC 合法）应被拒绝 */
+    {
+        uint8_t r10[16];
+        r10[0] = PHM_MB_SLAVE_ADDR; r10[1] = 0x10u;
+        r10[2] = 0u; r10[3] = (uint8_t)PHM_REG_TH_VEL_WARN; r10[4] = 0u; r10[5] = 2u; r10[6] = 4u;
+        r10[7] = 0u; r10[8] = 0u;
+        crc = phm_mb_crc16(r10, 9u); r10[9] = (uint8_t)(crc & 0xFFu); r10[10] = (uint8_t)(crc >> 8);
+        n = phm_mb_handle(&mb, r10, 11u, rsp, sizeof(rsp));
+        CHECK((n == 5u) && ((rsp[1] & 0x80u) != 0u) && (rsp[2] == 0x03u), "0x10 截短帧返回非法数据值（M4）");
+    }
 
     req[0] = 9u; /* 非本站地址 */
     req[6] = (uint8_t)(phm_mb_crc16(req, 6u) & 0xFFu);
