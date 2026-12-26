@@ -1,4 +1,4 @@
-﻿/**
+/**
  * @file    test_app.c
  * @brief   业务闭环集成测试：模拟 10 秒运行，验证采集->判据->记录->PLC->Modbus 全链路。
  */
@@ -14,6 +14,8 @@
 static uint8_t g_flash[FAKE_SECTORS * PHM_RECORD_SECTOR];
 static uint32_t g_do_image;
 static uint32_t g_now;
+static uint16_t g_di = 0x08u;   /* bit3=1：ESTOP_N 未动作（常闭闭合）；bit2=0：DO_EN 使能 */
+static uint32_t g_wd_cnt;
 
 static bool fake_erase(void *ctx, uint32_t sector)
 {
@@ -48,13 +50,19 @@ static bool fake_read(void *ctx, uint32_t addr, void *buf, uint32_t len)
 static uint16_t fake_di(void *ctx)
 {
     (void)ctx;
-    return 0x0u;
+    return g_di;
 }
 
 static void fake_do(void *ctx, uint16_t image)
 {
     (void)ctx;
     g_do_image = image;
+}
+
+static void fake_wd(void *ctx)
+{
+    (void)ctx;
+    g_wd_cnt++;
 }
 
 static uint32_t fake_now(void *ctx)
@@ -91,6 +99,7 @@ int main(void)
     (void)memset(&board, 0, sizeof(board));
     board.di_read = fake_di;
     board.do_write = fake_do;
+    board.watchdog_feed = fake_wd;
     board.now_s = fake_now;
     board.flash = &fl;
 
@@ -140,6 +149,59 @@ int main(void)
         return 1;
     }
 
+    /* issue #3 F1：ESTOP_N 低有效。DI4(bit3) 读 0 = 急停动作 → 输出全断 */
+    g_di = 0x00u;
+    phm_app_on_scan_tick(&app);
+    if (g_do_image != 0u) {
+        (void)printf("  [FAIL] 急停动作（ESTOP_N=0）输出应全断（F1）\n");
+        return 1;
+    }
+    g_di = 0x08u;
+    phm_app_on_scan_tick(&app);
+    if ((g_do_image & PHM_DO_ALARM) == 0u) {
+        (void)printf("  [FAIL] 急停复位后 ALARM 态 DO1 应恢复吸合（F1）\n");
+        return 1;
+    }
+    /* DI 链未就绪（无 di_read 回调）→ 按急停处理，fail-safe */
+    app.board.di_read = NULL;
+    phm_app_on_scan_tick(&app);
+    if (g_do_image != 0u) {
+        (void)printf("  [FAIL] DI 链未就绪时应按急停处理（F1）\n");
+        return 1;
+    }
+    app.board.di_read = fake_di;
+    phm_app_on_scan_tick(&app);
+
+    /* issue #3 F7：没有新的振动帧时不应喂狗 */
+    {
+        uint32_t wd0 = g_wd_cnt;
+        phm_app_on_scan_tick(&app);
+        phm_app_on_scan_tick(&app);
+        if (g_wd_cnt != wd0) {
+            (void)printf("  [FAIL] 振动帧未前进时不应喂狗（F7）\n");
+            return 1;
+        }
+    }
+
+    /* issue #3 F3：持续报警期间不得每帧写记录；10 s 只写一条限频快照 */
+    logs_before = phm_log_count(&app.log);
+    for (i = 0u; i < 20u; i++) {
+        phm_app_on_vib_frame(&app, x);
+        phm_app_on_scan_tick(&app);
+    }
+    if (phm_log_count(&app.log) != logs_before) {
+        (void)printf("  [FAIL] 持续报警 20 帧内不应再写记录（F3）\n");
+        return 1;
+    }
+    for (i = 0u; i < 1000u; i++) {
+        phm_app_on_vib_frame(&app, x);
+        phm_app_on_scan_tick(&app);
+    }
+    if (phm_log_count(&app.log) != logs_before + 1u) {
+        (void)printf("  [FAIL] 持续报警 10 s 应恰好写一条限频快照（F3）\n");
+        return 1;
+    }
+
     /* 长按确认键后状态变 ACK，继电器仍保持（报警未消失） */
     phm_app_on_key(&app, 2u, true);
     if (app.alarm.state != PHM_ST_ACK) {
@@ -176,4 +238,3 @@ int main(void)
     (void)printf("结果: 全部通过\n");
     return 0;
 }
-

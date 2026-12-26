@@ -6,6 +6,9 @@
 
 #include <string.h>
 
+/* F3：持续越限期间限频写报警快照，10 ms 扫描节拍下 1000 次 = 10 s 一条 */
+#define PHM_RECORD_PERIOD_SCANS  1000u
+
 static uint16_t to_u16(float v, float scale, uint16_t max)
 {
     float x = v * scale;
@@ -76,8 +79,13 @@ void phm_app_on_vib_frame(phm_app_t *app, const float *accel_g)
 
     (void)phm_alarm_update(&app->alarm, &app->feat, app->temp_c);
 
-    /* 只在状态发生变化时落盘：报警历史记的是事件，不是每条采样 */
-    if ((app->alarm.state != PHM_ST_NORMAL) || (app->alarm.code != 0u)) {
+    /* F3：报警历史记事件，不记每条采样。只有状态翻转或新报警事件（events 增加）
+     * 才落盘；持续越限期间按 10 s 限频记一条快照，避免 12.5 Hz 洪泛冲掉真正的
+     * 状态变化记录。 */
+    if ((app->alarm.state != (phm_state_t)app->log_last_state) ||
+        (app->alarm.events != app->log_last_events) ||
+        ((app->alarm.state != PHM_ST_NORMAL) &&
+         ((uint32_t)(app->plc.scan_count - app->log_last_scan) >= PHM_RECORD_PERIOD_SCANS))) {
         rec.seq = ++app->seq;
         rec.timestamp = (app->board.now_s != NULL) ? app->board.now_s(app->board.ctx) : app->seq;
         rec.vel_x100 = to_u16(app->feat.vel_rms_mm_s, 100.0f, 60000u);
@@ -90,6 +98,9 @@ void phm_app_on_vib_frame(phm_app_t *app, const float *accel_g)
         if (!phm_log_append(&app->log, &rec)) {
             app->dropped_frames++;
         }
+        app->log_last_state = (uint8_t)app->alarm.state;
+        app->log_last_events = app->alarm.events;
+        app->log_last_scan = app->plc.scan_count;
     }
     phm_app_sync_regs(app);
 }
@@ -101,9 +112,14 @@ void phm_app_on_scan_tick(phm_app_t *app)
 
     if (app->board.di_read != NULL) {
         phm_plc_set_inputs(&app->plc, app->board.di_read(app->board.ctx));
+        /* F1：DI4（bit3）= ESTOP_N，急停常闭回读，低有效（读 0 = 急停动作）。
+         * 接口定义 V1.1 安全输入约定见 §数字量输入。 */
+        estop = ((app->plc.di_image & (1u << 3)) == 0u);
+    } else {
+        /* DI 链未就绪：按急停处理（fail-safe，输出全断） */
+        estop = true;
     }
-    /* DI4 预留为急停回读；DO_EN 由 595 的 /OE 反相得到，这里以 DI3 的补表示 */
-    estop = ((app->plc.di_image & (1u << 3)) != 0u);
+    /* DI3（bit2）= DO_EN 回读，低有效（读 0 = 输出使能） */
     do_en = ((app->plc.di_image & (1u << 2)) == 0u);
 
     phm_plc_scan(&app->plc, app->alarm.state, do_en, estop);
@@ -112,7 +128,11 @@ void phm_app_on_scan_tick(phm_app_t *app)
         app->board.do_write(app->board.ctx, app->plc.do_image);
     }
     if (app->board.watchdog_feed != NULL) {
-        app->board.watchdog_feed(app->board.ctx);
+        /* F7：只有振动采集路径也在前进时才喂狗；vib 挂死时不再无条件喂狗 */
+        if (app->vib_frames != app->wd_seen_frames) {
+            app->wd_seen_frames = app->vib_frames;
+            app->board.watchdog_feed(app->board.ctx);
+        }
     }
     phm_app_sync_regs(app);
 }

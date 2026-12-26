@@ -79,76 +79,106 @@ static void temp_push(phm_alarm_t *a, float temp_c)
     }
 }
 
+/* 各通道回差状态位（a->ch_warn / a->ch_alarm） */
+#define CH_VEL    0x01u
+#define CH_ACC    0x02u
+#define CH_TEMP   0x04u
+#define CH_TREND  0x08u
+
+/* 单通道回差：未越限时用越限门限（enter）判“进入”；已越限的通道只有回落到
+ * enter x HYST 以下才判“退出”。每个通道各有一位状态，互不串扰（F2 修复）。 */
+static bool hyst_on(bool was_on, float value, float enter)
+{
+    return was_on ? (value >= (enter * PHM_ALARM_HYST)) : (value >= enter);
+}
+
 phm_state_t phm_alarm_update(phm_alarm_t *a, const phm_feat_t *feat, float temp_c)
 {
     uint8_t code = 0u;
-    bool warn = false;
-    bool alarm = false;
+    bool wv, wa, wt, wtrend;
+    bool av, aa, at;
+    bool warn_now, alarm_now;
     float trend;
 
     temp_push(a, temp_c);
     trend = slope_c_per_min(a);
 
     /* 所有比较都用 a->th（运行期阈值）：业务层把 Modbus 寄存器表反序列化后
-     * 写进这里，因此寄存器表是唯一真源，写阈值立刻参与判据。 */
+     * 写进这里，因此寄存器表是唯一真源，写阈值立刻参与判据。
+     * 本段 code 是当前帧的瞬时判定码（给 Modbus / 记录用），状态机另用回差后的值。 */
     if (feat->vel_rms_mm_s >= a->th.vel_alarm_mm_s) {
         code |= PHM_CODE_VEL_ALARM;
-        alarm = true;
     } else if (feat->vel_rms_mm_s >= a->th.vel_warn_mm_s) {
         code |= PHM_CODE_VEL_WARN;
-        warn = true;
     }
     if (feat->peak_g >= a->th.acc_alarm_g) {
         code |= PHM_CODE_ACC_ALARM;
-        alarm = true;
     } else if (feat->peak_g >= a->th.acc_warn_g) {
         code |= PHM_CODE_ACC_WARN;
-        warn = true;
     }
     if (temp_c >= a->th.temp_alarm_c) {
         code |= PHM_CODE_TEMP_ALARM;
-        alarm = true;
     } else if (temp_c >= a->th.temp_warn_c) {
         code |= PHM_CODE_TEMP_WARN;
-        warn = true;
     }
     if (trend >= a->th.trend_warn_c_per_min) {
         code |= PHM_CODE_TREND_WARN;
-        warn = true;
     }
 
-    if (alarm) {
+    /* 预警级：速度 / 加速度 / 温度 / 趋势，各自独立回差 */
+    wv = hyst_on((a->ch_warn & CH_VEL) != 0u, feat->vel_rms_mm_s, a->th.vel_warn_mm_s);
+    wa = hyst_on((a->ch_warn & CH_ACC) != 0u, feat->peak_g, a->th.acc_warn_g);
+    wt = hyst_on((a->ch_warn & CH_TEMP) != 0u, temp_c, a->th.temp_warn_c);
+    wtrend = hyst_on((a->ch_warn & CH_TREND) != 0u, trend, a->th.trend_warn_c_per_min);
+    a->ch_warn = (uint8_t)((wv ? CH_VEL : 0u) | (wa ? CH_ACC : 0u) |
+                           (wt ? CH_TEMP : 0u) | (wtrend ? CH_TREND : 0u));
+
+    /* 报警级：速度 / 加速度 / 温度，各自独立回差 */
+    av = hyst_on((a->ch_alarm & CH_VEL) != 0u, feat->vel_rms_mm_s, a->th.vel_alarm_mm_s);
+    aa = hyst_on((a->ch_alarm & CH_ACC) != 0u, feat->peak_g, a->th.acc_alarm_g);
+    at = hyst_on((a->ch_alarm & CH_TEMP) != 0u, temp_c, a->th.temp_alarm_c);
+    a->ch_alarm = (uint8_t)((av ? CH_VEL : 0u) | (aa ? CH_ACC : 0u) | (at ? CH_TEMP : 0u));
+
+    warn_now = wv || wa || wt || wtrend;
+    alarm_now = av || aa || at;
+
+    if (alarm_now) {
         if (a->cnt_alarm < 255u) {
             a->cnt_alarm++;
         }
-    } else if (feat->vel_rms_mm_s < (a->th.vel_alarm_mm_s * PHM_ALARM_HYST)) {
+        a->cnt_alarm_rel = 0u;
+    } else {
         a->cnt_alarm = 0u;
+        if (a->cnt_alarm_rel < 255u) {
+            a->cnt_alarm_rel++;
+        }
     }
-
-    if (warn) {
+    if (warn_now) {
         if (a->cnt_warn < 255u) {
             a->cnt_warn++;
         }
-    } else if (feat->vel_rms_mm_s < (a->th.vel_warn_mm_s * PHM_ALARM_HYST)) {
+        a->cnt_warn_rel = 0u;
+    } else {
         a->cnt_warn = 0u;
+        if (a->cnt_warn_rel < 255u) {
+            a->cnt_warn_rel++;
+        }
     }
 
     if ((a->cnt_alarm >= PHM_ALARM_DEBOUNCE_N) && !a->latched) {
         a->latched = true;
         a->events++;
         a->state = PHM_ST_ALARM;
-    } else if ((a->state != PHM_ST_ALARM) && (a->state != PHM_ST_ACK)) {
-        if (a->cnt_warn >= PHM_ALARM_DEBOUNCE_N) {
-            a->state = PHM_ST_WARNING;
-        } else if ((a->cnt_warn == 0u) && (a->cnt_alarm == 0u)) {
+    } else if ((a->state == PHM_ST_ALARM) || (a->state == PHM_ST_ACK)) {
+        /* 报警/已确认：条件连续 N 帧消失才恢复，避免阈值附近反复横跳 */
+        if (a->cnt_alarm_rel >= PHM_ALARM_DEBOUNCE_N) {
+            a->latched = false;
             a->state = PHM_ST_NORMAL;
         }
-    }
-
-    /* 条件消失后：ACK 与 ALARM 都回到 NORMAL */
-    if ((a->state == PHM_ST_ALARM) || (a->state == PHM_ST_ACK)) {
-        if (!alarm && !warn) {
-            a->latched = false;
+    } else {
+        if (a->cnt_warn >= PHM_ALARM_DEBOUNCE_N) {
+            a->state = PHM_ST_WARNING;
+        } else if (a->cnt_warn_rel >= PHM_ALARM_DEBOUNCE_N) {
             a->state = PHM_ST_NORMAL;
         }
     }

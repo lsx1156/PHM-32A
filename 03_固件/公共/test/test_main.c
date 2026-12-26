@@ -348,6 +348,61 @@ static void test_modbus(void)
     CHECK(phm_mb_handle(&mb, req, 8u, rsp, sizeof(rsp)) == 0u, "地址不符不应答");
 }
 
+/* ---------------- issue #3 F2：通道独立回差与恢复去抖 ---------------- */
+static void test_alarm_issue3(void)
+{
+    phm_alarm_t a;
+    phm_feat_t f;
+    uint32_t i;
+
+    (void)printf("[alarm/F2]\n");
+    (void)memset(&f, 0, sizeof(f));
+
+    /* 温度越限进入 WARNING；vel 停在迟滞带 [1.26, 1.40) 内（未到越限门限）。
+     * 修复前：vel 主导 cnt_warn 复位 → 温度恢复后仍卡死在 WARNING。 */
+    phm_alarm_init(&a, NULL);
+    f.vel_rms_mm_s = 1.30f;
+    for (i = 0u; i < 10u; i++) {
+        (void)phm_alarm_update(&a, &f, 75.0f);
+    }
+    CHECK(a.state == PHM_ST_WARNING, "温度越限（75 C）进入预警");
+    for (i = 0u; i < PHM_ALARM_DEBOUNCE_N; i++) {
+        (void)phm_alarm_update(&a, &f, 30.0f);
+    }
+    CHECK(a.state == PHM_ST_NORMAL, "温度恢复后预警退出（vel 在迟滞带内不再卡死）");
+
+    /* 加速度预警同样不受 vel 迟滞带影响 */
+    phm_alarm_init(&a, NULL);
+    f.vel_rms_mm_s = 1.30f;
+    f.peak_g = 0.6f;
+    for (i = 0u; i < 6u; i++) {
+        (void)phm_alarm_update(&a, &f, 30.0f);
+    }
+    CHECK(a.state == PHM_ST_WARNING, "加速度越限（0.6 g）进入预警");
+    f.peak_g = 0.1f;
+    for (i = 0u; i < PHM_ALARM_DEBOUNCE_N + 1u; i++) {
+        (void)phm_alarm_update(&a, &f, 30.0f);
+    }
+    CHECK(a.state == PHM_ST_NORMAL, "加速度恢复后预警退出（通道独立）");
+
+    /* ALARM/ACK 恢复也要去抖：N-1 帧仍保持，第 N 帧才恢复并清锁存 */
+    phm_alarm_init(&a, NULL);
+    f.vel_rms_mm_s = 3.5f;
+    for (i = 0u; i < PHM_ALARM_DEBOUNCE_N; i++) {
+        (void)phm_alarm_update(&a, &f, 30.0f);
+    }
+    CHECK(a.state == PHM_ST_ALARM, "速度越限进入报警");
+    CHECK(phm_alarm_ack(&a), "报警可确认");
+    f.vel_rms_mm_s = 1.0f;
+    for (i = 0u; i < (uint32_t)(PHM_ALARM_DEBOUNCE_N - 1); i++) {
+        (void)phm_alarm_update(&a, &f, 30.0f);
+    }
+    CHECK(a.state == PHM_ST_ACK, "低于回差后 N-1 帧仍保持（恢复去抖）");
+    (void)phm_alarm_update(&a, &f, 30.0f);
+    CHECK(a.state == PHM_ST_NORMAL, "连续 N 帧条件消失后恢复");
+    CHECK(a.latched == false, "恢复后锁存清零");
+}
+
 /* ---------------- PLC ---------------- */
 static void test_plc(void)
 {
@@ -378,6 +433,7 @@ int main(void)
     test_ring();
     test_dsp();
     test_alarm();
+    test_alarm_issue3();
     test_record();
     test_modbus();
     test_plc();

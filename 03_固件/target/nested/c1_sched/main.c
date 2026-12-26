@@ -161,7 +161,12 @@ static void dispatch(void)
 {
 	for (uint32_t i = 0; i < 2u; i++) {
 		if ((int32_t)(g_ms - g_tasks[i].next) >= 0) {
+			uint32_t late = g_ms - g_tasks[i].next;
 			g_tasks[i].next += g_tasks[i].period;
+			/* 长阻塞（>2 s）后不连拍追补：重对齐到下一拍，避免积压任务突发执行 */
+			if (late > 2000u) {
+				g_tasks[i].next = g_ms + g_tasks[i].period;
+			}
 			g_tasks[i].fn();
 		}
 	}

@@ -10,6 +10,12 @@ PHM-32A 振动预警算法仿真（无硬件）。
   fig_confusion.png 混淆矩阵
   features.csv     每帧特征值，可回溯
   result.md        结论文字（含判据阈值与实际统计）
+
+口径说明（issue #3 F5）：本脚本是合成信号的离线概念演示，阈值按加速度 g 口径
+（TH_RMS=0.030 g / TH_PEAK=0.120 g）分类，仅用于证明“三层判据能把四类信号分开”。
+它与固件 phm_alarm.c 的判据口径（速度有效值 vel_rms_mm_s 1.40/2.80 mm/s、
+加速度峰值 peak_g 0.50/1.00 g、温度 70/85 C、温度斜率 0.5 C/min）不是同一套，
+不能当作固件验收依据；固件阈值以 phm_config.h 与 Modbus 寄存器表为准。
 """
 import csv
 import os

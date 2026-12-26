@@ -30,6 +30,10 @@ typedef struct {
     uint32_t seq;
     uint32_t vib_frames;
     uint32_t dropped_frames;
+    uint32_t log_last_scan;      /* 上次写报警记录时的 plc.scan_count（持续期限频用） */
+    uint32_t log_last_events;    /* 上次写报警记录时的 alarm.events */
+    uint32_t wd_seen_frames;     /* 上次喂狗时的 vib_frames（看门狗要求关键路径在走） */
+    uint8_t log_last_state;      /* 上次写报警记录时的 alarm.state */
 } phm_app_t;
 
 void phm_app_init(phm_app_t *app, const phm_board_t *board, uint32_t log_base, uint32_t log_sectors);

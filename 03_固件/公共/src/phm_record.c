@@ -12,8 +12,8 @@
  *  16  kurt_x100 u16
  *  18  state u8
  *  19  code u8
- *  20  reserved[23]
- *  43  checksum u8
+ *  20  reserved[27]      （20..46，由 memset 清零）
+ *  47  checksum u8       （REC_OFF_SUM = PHM_RECORD_SIZE - 1）
  */
 #include "phm_record.h"
 

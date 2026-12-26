@@ -4,7 +4,11 @@
  *
  * 状态：NORMAL -> WARNING -> ALARM -> ACK（人工确认后停留在 ACK，直到条件消失）
  * 判据：阈值（速度、加速度、温度）、趋势（温度上升速率）。
- * 防抖：连续 N 帧越限才置位；回差：低于阈值的 HYST 比例才复位。
+ * 防抖：连续 N 帧越限才置位；回差：每个通道各自按“本通道阈值 x HYST”复位
+ *       （只有曾越限的通道才套用回差，通道之间互不干扰）。
+ * 恢复：WARNING / ALARM / ACK 退出都要连续 N 帧条件消失（进入与退出去抖对称）。
+ * 锁存：进入 ALARM 置 latched；只有条件消失去抖通过后才自动清零。
+ *       ACK 期间再次触发不重计事件（latched 仍为真）；CMD=2 / 长按静音键可提前清锁存。
  */
 #ifndef PHM_ALARM_H
 #define PHM_ALARM_H
@@ -46,6 +50,10 @@ typedef struct {
     uint8_t code;             /* 当前生效的判定码 */
     uint8_t cnt_warn;         /* 预警连续计数 */
     uint8_t cnt_alarm;        /* 报警连续计数 */
+    uint8_t cnt_warn_rel;     /* 预警条件连续消失的帧数（恢复去抖） */
+    uint8_t cnt_alarm_rel;    /* 报警条件连续消失的帧数（恢复去抖） */
+    uint8_t ch_warn;          /* 预警各通道回差状态位：bit0 速度 bit1 加速度 bit2 温度 bit3 趋势 */
+    uint8_t ch_alarm;         /* 报警各通道回差状态位：bit0 速度 bit1 加速度 bit2 温度 */
     bool latched;             /* 报警是否已锁存 */
     uint32_t events;          /* 累计报警事件数 */
     float temp_hist[PHM_TREND_WIN];

@@ -4,6 +4,13 @@
  *
  * 记录必须定长、显式字节序，跨版本读取才不会被结构体对齐坑掉；
  * 环形按扇区轮转写，每个扇区写满前先擦下一个扇区，实现磨损均衡。
+ *
+ * 容量口径（issue #3 F6 备注）：
+ *   每扇区可放 PHM_RECORD_PER_SECTOR = 4096 / 48 = 85 条，尾部 16 B 不用；
+ *   sectors 个扇区实际最多保留 sectors x 85 条（不是 10000）；
+ *   PHM_RECORD_TARGET=10000 是任务书指标/目标值，需约 118 个扇区（472 KB）才能达到。
+ *   10000 条本身只是“累计写入量”，可读条数以 retained 为准：
+ *   retained = (sectors - 1) x 85 + 当前扇区 slot，上限 sectors x 85。
  */
 #ifndef PHM_RECORD_H
 #define PHM_RECORD_H
@@ -40,7 +47,7 @@ typedef struct {
     uint32_t sectors;   /* 扇区数 */
     uint32_t sector;    /* 当前写入扇区 */
     uint32_t slot;      /* 当前扇区内槽位 */
-    uint32_t count;     /* 累计写入记录数 */
+    uint32_t count;     /* 累计写入记录数（≠可读条数，可读上限见文件头容量口径） */
 } phm_log_t;
 
 void phm_record_pack(const phm_record_t *rec, uint8_t out[PHM_RECORD_SIZE]);

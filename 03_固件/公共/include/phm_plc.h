@@ -39,7 +39,8 @@ uint16_t phm_plc_outputs(const phm_plc_t *plc);
  * 执行一次扫描。
  * @param st      当前报警状态
  * @param do_en   硬件输出使能（595 的 /OE 反相后的逻辑值）
- * @param estop   急停输入，高有效
+ * @param estop   急停输入（逻辑值）：true = 急停动作（有效），输出全断。
+ *                物理来源 DI4（bit3）= ESTOP_N 低有效，见 phm_app.c。
  */
 void phm_plc_scan(phm_plc_t *plc, phm_state_t st, bool do_en, bool estop);
 
