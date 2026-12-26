@@ -75,8 +75,8 @@
         "board": "338c07174ad28619",
         "parent_uuid": "",
         "source": "",
-        "version": "1797722578022",
-        "updateTime": 1797722578022
+        "version": "1798028298983",
+        "updateTime": 1798028298983
       },
       "8512164cca4cfbdc": {
         "uuid": "8512164cca4cfbdc",
@@ -99,8 +99,26 @@
     "owner": {
       "uuid": "0819f05c4eef4c71ace90d822a990e87"
     },
-    "simSchematics": {},
-    "simulations": {}
+    "simSchematics": {
+      "16ea06bb5a537c37": {
+        "uuid": "16ea06bb5a537c37",
+        "title": "Simulation1",
+        "source": "",
+        "version": "1798026757756",
+        "updateTime": 1798026757756
+      }
+    },
+    "simulations": {
+      "41aae3182899bf13": {
+        "uuid": "41aae3182899bf13",
+        "title": "NGspice1",
+        "simSchematic": "16ea06bb5a537c37",
+        "docType": 8,
+        "zIndex": 1,
+        "source": "",
+        "version": "1798026758136"
+      }
+    }
   },
   "config": {
     "defaultSheet": "f4a7e06bf90cab6a",
