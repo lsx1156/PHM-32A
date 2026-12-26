@@ -235,23 +235,60 @@ int flashlog_full(void)
 	return (g_next_slot >= REC_MAX) ? 1 : 0;
 }
 
-/* ---------------- 参数块：A/B 双页，写另一页后成为最新 ---------------- */
+/* ---------------- 参数块：A/B 两扇区，扇区内按 256 B 槽位追加 ----------------
+ *
+ * 旧做法每次保存都把整扇区擦掉再写，XIP 关闭约 33 ms，Core 1 的 10 ms 节拍丢 2 拍。
+ * 现在：同一扇区内顺次写下一个空槽（只 program，不 erase），扇区 16 个槽写满后才
+ * 擦另一个扇区、从槽 0 重新开始。保存一次通常只剩 program 的几毫秒。
+ * 读取仍是「所有有效槽里 seq 最大的那块」；任何时刻至少有一个完整有效块。
+ */
+#define PARAM_SLOTS   (SECTOR_SIZE / 256u)   /* 每扇区 16 个 256 B 槽 */
+
+static inline const struct pblk *param_slot(uint32_t sector, uint32_t slot)
+{
+	return (const struct pblk *)((const uint8_t *)pblk_ptr(sector) + slot * 256u);
+}
+
+static bool param_slot_ok(const struct pblk *p)
+{
+	return (p->magic == PARAM_MAGIC) && (p->ver == PARAM_VER) &&
+	       (p->crc == (crc32(p->vals, sizeof(p->vals)) ^ (p->seq * 2654435761u)));
+}
+
+/* 找最新有效参数块；sector/slot 出参可传 NULL */
+static const struct pblk *param_find_best(uint32_t *sector_out, uint32_t *slot_out)
+{
+	const struct pblk *best = NULL;
+	uint32_t best_sec = 0u, best_slot = 0u;
+	uint32_t sec, sl;
+
+	for (sec = 0u; sec < 2u; sec++) {
+		for (sl = 0u; sl < PARAM_SLOTS; sl++) {
+			const struct pblk *p = param_slot(sec, sl);
+
+			if (!param_slot_ok(p)) {
+				continue;
+			}
+			if (best == NULL || p->seq > best->seq) {
+				best = p;
+				best_sec = sec;
+				best_slot = sl;
+			}
+		}
+	}
+	if (sector_out != NULL) {
+		*sector_out = best_sec;
+	}
+	if (slot_out != NULL) {
+		*slot_out = best_slot;
+	}
+	return best;
+}
 
 int flashparam_load(int32_t *vals, uint32_t *seq_out)
 {
-	const struct pblk *a = pblk_ptr(0), *b = pblk_ptr(1);
-	const struct pblk *best = NULL;
+	const struct pblk *best = param_find_best(NULL, NULL);
 
-	if (a->magic == PARAM_MAGIC && a->ver == PARAM_VER &&
-	    (a->crc == (crc32(a->vals, sizeof(a->vals)) ^ (a->seq * 2654435761u)))) {
-		best = a;
-	}
-	if (b->magic == PARAM_MAGIC && b->ver == PARAM_VER &&
-	    (b->crc == (crc32(b->vals, sizeof(b->vals)) ^ (b->seq * 2654435761u)))) {
-		if (best == NULL || b->seq > best->seq) {
-			best = b;
-		}
-	}
 	if (best == NULL) {
 		return -1;
 	}
@@ -266,11 +303,14 @@ int flashparam_load(int32_t *vals, uint32_t *seq_out)
 
 int flashparam_save(const int32_t *vals, uint32_t seq)
 {
+	static uint8_t g_param_page[256];   /* 256 B 对齐的烧写镜像（结构体只有 76 B） */
 	struct pblk blk;
-	const struct pblk *a = pblk_ptr(0), *b = pblk_ptr(1);
-	uint32_t a_ok = (a->magic == PARAM_MAGIC), b_ok = (b->magic == PARAM_MAGIC);
-	uint32_t target;
+	uint32_t best_sec = 0u, best_slot = 0u;
+	const struct pblk *best = param_find_best(&best_sec, &best_slot);
+	uint32_t target_sec, target_slot;
+	bool need_erase = false;
 	int key;
+	uint32_t t0, t1, t2, t3, t4;
 
 	memset(&blk, 0xFF, sizeof(blk));
 	blk.magic = PARAM_MAGIC;
@@ -281,33 +321,53 @@ int flashparam_save(const int32_t *vals, uint32_t seq)
 	}
 	blk.crc = crc32(blk.vals, sizeof(blk.vals)) ^ (blk.seq * 2654435761u);
 
-	/* 选“较旧/无效”的那一页写入，保证任何时刻至少有一页完好 */
-	if (!a_ok) {
-		target = 0;
-	} else if (!b_ok) {
-		target = 1;
+	memset(g_param_page, 0xFF, sizeof(g_param_page));
+	memcpy(g_param_page, &blk, sizeof(blk));
+
+	if (best == NULL) {
+		target_sec = 0u;
+		target_slot = 0u;
+		need_erase = true;
 	} else {
-		target = (a->seq <= b->seq) ? 0u : 1u;
+		/* 找当前扇区里最后一个「用过」的槽（magic 不是 FF 就算），下一格追加 */
+		uint32_t last_used = best_slot;
+		uint32_t sl;
+
+		for (sl = best_slot + 1u; sl < PARAM_SLOTS; sl++) {
+			if (param_slot(best_sec, sl)->magic != 0xFFFFFFFFu) {
+				last_used = sl;
+			}
+		}
+		if (last_used + 1u < PARAM_SLOTS) {
+			target_sec = best_sec;
+			target_slot = last_used + 1u;
+		} else {
+			target_sec = best_sec ^ 1u;   /* 本扇区满：另一个扇区整扇擦、从槽 0 写 */
+			target_slot = 0u;
+			need_erase = true;
+		}
 	}
 
-	/* 时序探针：把 24 ms 停顿拆开看是哪一段（wait_ack / erase / program） */
-	uint32_t t0 = k_cycle_get_32();
+	/* 时序探针：(wait_ack / erase / prog / flush / total) */
+	t0 = k_cycle_get_32();
 	flash_busy_begin();
-	uint32_t t1 = k_cycle_get_32();
+	t1 = k_cycle_get_32();
 	key = irq_lock();
-	flash_range_erase(LOG_BASE + PARAM_OFF + target * SECTOR_SIZE, SECTOR_SIZE);
-	uint32_t t2 = k_cycle_get_32();
-	flash_range_program(LOG_BASE + PARAM_OFF + target * SECTOR_SIZE, (const uint8_t *)&blk, 256u);
-	uint32_t t3 = k_cycle_get_32();
+	if (need_erase) {
+		flash_range_erase(LOG_BASE + PARAM_OFF + target_sec * SECTOR_SIZE, SECTOR_SIZE);
+	}
+	t2 = k_cycle_get_32();
+	flash_range_program(LOG_BASE + PARAM_OFF + target_sec * SECTOR_SIZE + target_slot * 256u,
+			    g_param_page, sizeof(g_param_page));
+	t3 = k_cycle_get_32();
 	flash_flush_cache();
-	uint32_t t4 = k_cycle_get_32();
+	t4 = k_cycle_get_32();
 	irq_unlock(key);
 	flash_busy_end();
-	uint32_t t5 = k_cycle_get_32();
-	printk("[param-t] wait_ack=%u erase=%u prog=%u flush=%u end=%u total=%u us\n",
-	       k_cyc_to_us_floor32(t1 - t0), k_cyc_to_us_floor32(t2 - t1),
-	       k_cyc_to_us_floor32(t3 - t2), k_cyc_to_us_floor32(t4 - t3),
-	       k_cyc_to_us_floor32(t5 - t4), k_cyc_to_us_floor32(t5 - t0));
+	printk("[param-t] erase=%u prog=%u flush=%u total=%u us sec=%u slot=%u%s\n",
+	       k_cyc_to_us_floor32(t2 - t1), k_cyc_to_us_floor32(t3 - t2),
+	       k_cyc_to_us_floor32(t4 - t3), k_cyc_to_us_floor32(t4 - t0),
+	       target_sec, target_slot, need_erase ? " (erased)" : "");
 
 	return 0;
 }
