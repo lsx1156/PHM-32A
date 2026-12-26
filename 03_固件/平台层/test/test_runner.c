@@ -18,7 +18,7 @@ static uint32_t g_now_s;
 static float    g_temp_c = 35.0f;
 static float    g_amp_g = 0.05f;
 static uint16_t g_keys;
-static uint16_t g_di;
+static uint16_t g_di = 0x08u;   /* bit3 = ESTOP_N = 1（急停未动作），bit2 = DO_EN 回读 = 0（允许输出） */
 static bool     g_vib_fail;
 static bool     g_keys_fail;
 static uint32_t g_wdt_feeds;
@@ -123,7 +123,6 @@ int main(void)
     phm_board_t b;
     phm_flash_t fl;
     uint32_t ms;
-    uint32_t scans_at_10s;
     uint32_t logs_before;
 
     (void)printf("PHM-32A 平台层 runner 集成测试\n");
@@ -151,14 +150,13 @@ int main(void)
         g_now_s = ms / 1000u;
         phm_runner_poll(&r, ms);
     }
-    scans_at_10s = r.scan_ticks;
     (void)printf("  10 s 正常段: scans=%u vib=%u temp=%u wdt=%u vel=%.2f mm/s state=%d\n",
                  (unsigned)r.scan_ticks, (unsigned)r.vib_frames, (unsigned)r.temp_calls,
                  (unsigned)g_wdt_feeds, (double)r.app.feat.vel_rms_mm_s, (int)r.app.alarm.state);
     CHECK(r.scan_ticks == 1001u, "10 s 内应有 1001 次 10 ms 扫描节拍");
     CHECK(r.vib_frames == 126u, "10 s 内应有 126 帧（80 ms 一帧）");
     CHECK(r.temp_calls == 101u, "10 s 内应有 101 次温度采样（100 ms 一次）");
-    CHECK(g_wdt_feeds == scans_at_10s, "每次扫描节拍都要喂狗");
+    CHECK(g_wdt_feeds == 125u, "喂狗只在振动帧前进的扫描节拍：10 s 126 帧对应 125 次");
     CHECK(r.app.alarm.state == PHM_ST_NORMAL, "0.05 g 正常应为 NORMAL");
 
     /* ---- 阶段 2：加大振幅到 0.30 g，应进入报警 ---- */
@@ -222,13 +220,15 @@ int main(void)
         g_vib_fail = true;
         uint32_t vf = r.vib_frames;
         uint32_t vc = r.vib_calls;
+        uint32_t wdt_before = g_wdt_feeds;
         ms += 100u;                       /* 模拟被高优先级中断 100 ms：应追补 10 拍 */
         g_now_s = ms / 1000u;
         phm_runner_poll(&r, ms);
-        (void)printf("  追补: +%u 拍（期望 10）; vib_calls +%u frames +%u\n",
+        (void)printf("  追补: +%u 拍（期望 10）; vib_calls +%u frames +%u wdt +%u\n",
                      (unsigned)(r.scan_ticks - before), (unsigned)(r.vib_calls - vc),
-                     (unsigned)(r.vib_frames - vf));
+                     (unsigned)(r.vib_frames - vf), (unsigned)(g_wdt_feeds - wdt_before));
         CHECK(r.scan_ticks - before == 10u, "跳 100 ms 应追补 10 次扫描");
+        CHECK(g_wdt_feeds == wdt_before, "振动读帧失败、没有新帧时不应喂狗");
         CHECK(r.vib_frames == vf, "读帧失败不应增加成功帧数");
         CHECK(r.vib_calls > vc, "读帧失败也应计一次尝试");
         g_vib_fail = false;
