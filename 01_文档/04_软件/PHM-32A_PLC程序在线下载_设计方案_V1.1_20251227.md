@@ -149,7 +149,7 @@ v1.0 不含：跳转、循环、间接寻址、浮点、乘法除法、字比较
 - 静态上限 `PHM_PLC_MAX_INST = 1024` 条（4 KB 代码）。
 - 目标：1024 条满载单帧 ≤ 1.2 ms（《规范》表 3-2 给"指令执行（梯形图/逻辑）"的预算就是 1.2 ms），设计期望 < 0.3 ms，上板实测后冻结上限。
 - 解释器每帧不做内存越界检查：所有操作数在装入时已静态校验；越界即拒装，因此运行时无分支可越界。
-- **2026-12-27 主机实测**（clang -O2，Windows PC，非目标板）：1024 条 NOP+END、10 万次循环，平均 **0.67 µs/帧**；上板后需复测再冻结上限。
+- **2026-12-27 主机实测**（clang -O2，Windows PC，非目标板）：1024 条 NOP+END、10 万次循环，平均 **0.6 µs/帧（0.62–0.67）**；上板后需复测再冻结上限。
 
 ---
 
@@ -470,7 +470,7 @@ D3 的"模拟断电"用主机单测的存储端口桩（在写第 k 页后截断
 |---|---|
 | `03_固件/公共/include/phm_prog_img.h` · `src/phm_prog_img.c` | PHM-PRG 头/目录编解码、CRC32、`phm_prog_header_encode/decode`、`phm_prog_header_crc`、`phm_prog_check_code`、`phm_prog_validate`；返回码 `PHM_PROG_OK=0 / ERR_FORMAT=4 / ERR_STATIC=5 / ERR_CRC=6 / ERR_LENGTH=7` |
 | `03_固件/公共/include/phm_plc_vm.h` · `src/phm_plc_vm.c` | `phm_vm_t`（code/code_len/loaded/fault/acc/x_image/y_base/s_image/y_image/m/t[8]/c[8]）、`phm_vm_init/reset/load/scan`；数组 [8] 定时器与计数器 |
-| `03_固件/公共/test/test_prog.c` | 139 项检查：CRC 已知值、头/目录编解码、各错误码、静态校验逐项、逻辑/置位复位/跨帧 acc、TON/CTU 边界、装载失败不改状态、运行期非法指令 fault 且 Y3=0、1024 条满载、目录损坏 |
+| `03_固件/公共/test/test_prog.c` | 140 项检查：CRC 已知值、头/目录编解码、各错误码、静态校验逐项、逻辑/置位复位/跨帧 acc、TON/CTU 边界、装载失败不改状态、运行期非法指令 fault 且 Y3=0、1024 条满载、目录损坏 |
 | `03_固件/公共/build_test.ps1` | 增加第三套 `phm_test_prog`（clang 构建并运行） |
 | `.github/workflows/ci.yml` | Ubuntu 任务新增 `phm_test_prog_san`（`-fsanitize=address,undefined -fno-omit-frame-pointer`） |
 | `04_工具脚本/plc_dl.py` | IL 汇编器、字节码打包、镜像校验、反汇编（标准库，CLI 子命令 asm/pack/validate/disasm） |
@@ -479,11 +479,12 @@ D3 的"模拟断电"用主机单测的存储端口桩（在写第 k 页后截断
 
 ### 11.2 验证结果（本机 2026-12-27）
 
-- `03_固件/公共/build_test.ps1`：`phm_test` 256 项 0 失败；`phm_test_app` 全部通过；`phm_test_prog` 139 项 0 失败；`ALL TESTS PASSED`。
+- `03_固件/公共/build_test.ps1`：`phm_test` 256 项 0 失败；`phm_test_app` 全部通过；`phm_test_prog` 140 项 0 失败；`ALL TESTS PASSED`。
 - VM 满载：1024 条 NOP+END 在主机（clang -O2）平均 0.67 µs/帧（10 万次循环）。
 - `test_plc_dl.py`：12 用例 OK。
+- Windows 无 gcc，CI Ubuntu 的 sanitizer 任务与本机 clang sanitizer 结果一致；见提交后的 Actions。
 - 跨语言交叉校验（C `phm_prog_validate` ↔ Python `validate_image`）：Python 生成的 84 B 示例镜像 C 判 0；改 1 字节判 6；截 1 字节判 7。
-- Windows 本机无 gcc，ASan/UBSan 交 CI Ubuntu 任务；结果见提交后的 Actions。
+- **ASan 发现并修正的测试缺陷**：首版 `test_prog.c` 的「1025 条」负例把 4132 B 镜像写进 4128 B 的 `img[]`（global-buffer-overflow，仅测试代码越界，产品代码无此问题）。已为负例单独开 `img_over[PHM_PROG_MAX_IMAGE + 4]` 并补长度断言；本机用 clang 21 `-fsanitize=address,undefined` 链接其动态运行库复跑，140 项 0 失败。
 
 ### 11.3 尚未做（D3–D7）
 

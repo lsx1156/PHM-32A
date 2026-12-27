@@ -100,7 +100,7 @@
 
 | 套件 | 脚本 | 内容 |
 |---|---|---|
-| 公共层 | `03_固件/公共/build_test.ps1` | `phm_test` 单元测试（256 项）+ `phm_test_app` 业务闭环集成测试 + `phm_test_prog` 软 PLC 镜像/VM 测试（139 项） |
+| 公共层 | `03_固件/公共/build_test.ps1` | `phm_test` 单元测试（256 项）+ `phm_test_app` 业务闭环集成测试 + `phm_test_prog` 软 PLC 镜像/VM 测试（140 项） |
 | 平台层 | `03_固件/平台层/build_test.ps1` | `phm_runner` 调度：10 ms scan / 80 ms vib / 100 ms temp / 长按 2 s，14 s 假板全链路 |
 
 平台层把「毫秒时基 + `phm_board_t` 回调」翻译成 `phm_app` 的 on_* 调用；上板时只需用真实驱动填满 9 个回调，`phm_app` 与 `phm_runner` 不改。详见 `03_固件/平台层/README.md`。

@@ -557,11 +557,17 @@ static void test_vm_fault_and_limits(void)
     CHECK(us_per_scan < 5000.0, "1024 条指令主机扫描 < 5 ms（量级参照）");
     CHECK(g_vm.fault == 0u, "1024 条 NOP 执行无 fault");
 
-    /* 1025 条：静态校验层 code_len 超限之前，镜像头字段先拒绝 → 4 */
+    /* 1025 条：静态校验层 code_len 超限之前，镜像头字段先拒绝 → 4。
+       这个负例的镜像本身比 PHM_PROG_MAX_IMAGE 大 4 B，必须用单独的大缓冲，
+       否则测试自己会越界写（ASan 在 CI 上抓到过）。 */
     words[PHM_PLC_MAX_INST - 1u] = PHM_INS_MAKE(PHM_OP_NOP, 0u, 0u);
     words[PHM_PLC_MAX_INST] = PHM_INS_END_WORD;
-    len = build_image(img, words, PHM_PLC_MAX_INST + 1u, PHM_PROG_FLAG_STOP_ONLY);
-    CHECK(phm_prog_validate(img, len) == PHM_PROG_ERR_FORMAT, "1025 条 → 头静态拒绝 4");
+    {
+        static uint8_t img_over[PHM_PROG_MAX_IMAGE + 4u];
+        len = build_image(img_over, words, PHM_PLC_MAX_INST + 1u, PHM_PROG_FLAG_STOP_ONLY);
+        CHECK(len == PHM_PROG_MAX_IMAGE + 4u, "1025 条镜像长 4132 字节");
+        CHECK(phm_prog_validate(img_over, len) == PHM_PROG_ERR_FORMAT, "1025 条 → 头静态拒绝 4");
+    }
 }
 
 static void test_dir_record(void)
