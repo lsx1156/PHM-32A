@@ -449,18 +449,24 @@ def main(argv=None):
             print("汇编失败: %s" % msg, file=sys.stderr)
             return 1
         out = a.output or (os.path.splitext(a.source)[0] + ".code.bin")
-        with open(out, "wb") as f:
-            f.write(code)
-        print("已汇编 %d 条指令 → %s（%d 字节）" % (len(words), out, len(code)))
+        img = None
         if a.image:
-            img = pack_image(code, a.build_id, a.prog_ver, a.flags)
-            with open(a.image, "wb") as f:
-                f.write(img)
-            print("已生成镜像 → %s（%d 字节）" % (a.image, len(img)))
+            try:
+                img = pack_image(code, a.build_id, a.prog_ver, a.flags)
+            except (ValueError, struct.error) as e:
+                print("打包失败: %s" % e, file=sys.stderr)
+                return 1
             rc2, msg2 = validate_image(img)
             if rc2 != ERR_OK:
                 print("错误: 镜像校验失败: %s" % msg2, file=sys.stderr)
                 return 1
+        with open(out, "wb") as f:
+            f.write(code)
+        print("已汇编 %d 条指令 → %s（%d 字节）" % (len(words), out, len(code)))
+        if img is not None:
+            with open(a.image, "wb") as f:
+                f.write(img)
+            print("已生成镜像 → %s（%d 字节）" % (a.image, len(img)))
         return 0
 
     if a.cmd == "pack":
@@ -471,17 +477,17 @@ def main(argv=None):
             return 1
         try:
             img = pack_image(code, a.build_id, a.prog_ver, a.flags)
-        except ValueError as e:
+        except (ValueError, struct.error) as e:
             print("打包失败: %s" % e, file=sys.stderr)
+            return 1
+        rc, msg = validate_image(img)
+        if rc != ERR_OK:
+            print("错误: 镜像校验失败: %s" % msg, file=sys.stderr)
             return 1
         out = a.output or (os.path.splitext(a.code)[0] + ".prg")
         with open(out, "wb") as f:
             f.write(img)
         print("已生成镜像 → %s（%d 字节，%d 条指令）" % (out, len(img), len(code) // 4))
-        rc, msg = validate_image(img)
-        if rc != ERR_OK:
-            print("错误: 镜像校验失败: %s" % msg, file=sys.stderr)
-            return 1
         return 0
 
     if a.cmd == "validate":
@@ -506,7 +512,7 @@ def main(argv=None):
             return 1
         if len(data) >= HEADER_SIZE and struct.unpack_from("<I", data, 0)[0] == PROG_MAGIC:
             magic, fmt, flags, code_len, code_crc, build_id, prog_ver, reserved, hdr_crc = header_fields(data[:32])
-            print_header(data[:32])
+            print_header(data)
             code = data[HEADER_SIZE: HEADER_SIZE + code_len * 4]
             print("----")
         else:

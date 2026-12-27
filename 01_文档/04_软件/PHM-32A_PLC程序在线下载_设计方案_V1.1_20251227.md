@@ -122,8 +122,8 @@ VM  : 仅 RUN 时执行；从 0 号指令顺序执行到 END；acc 为 1 位逻�
 | 0x09 | RST a | 仅 Y3 或 M | 若 acc 则 位(a) ← 0 |
 | 0x20 | TON Tn, K | [23:16]=n，[15:0]=K | acc=1：elapsed< K 则 ++，到 K 置 done；acc=0：清 0。done 读作触点 Tn |
 | 0x21 | CTU Cn, K | [23:16]=n，[15:0]=K | acc 上升沿计数++（饱和到 65535），count≥K 置 done；触点 Cn |
-| 0x22 | RST_T Tn | [23:16]=n | 定时器清零 |
-| 0x23 | RST_C Cn | [23:16]=n | 计数器清零 |
+| 0x22 | RST_T Tn | [23:16]=n | 若 acc 则 定时器清零 |
+| 0x23 | RST_C Cn | [23:16]=n | 若 acc 则 计数器清零 |
 | 0x00 | NOP | — | 空操作 |
 | 0x7F | END | — | 本帧结束；必须是最后一条 |
 
@@ -344,7 +344,7 @@ n 最大 32 → 一帧 35 个寄存器、70 字节数据区；RTU 请求 79 B，
 | STOP → RUN | 写 21=1：VM 状态（M、T、C、acc）清零后开始执行活动程序；附加逻辑从第一帧起按 Y3 输出 |
 | 输出合成 | 基础：`base = phm_plc_scan(...)`（原样，占 bit0..2，bit3 恒 0）；附加：`vm_bit3 = (MODE==RUN) ? (vm_y & 0x0008) : 0`；`do_image = base \| vm_bit3`。基础位永不被附加逻辑清除或改写 |
 | 安全门 | 合成后再 `do_image &= (do_en && !estop) ? 0xFFFF : 0`。急停/DO_EN 永远最后一级，任何下载的程序都不能越过；心跳 bit2 仍由基础联锁在安全门内产生 |
-| 越界与非法指令 | 装入时静态校验全拒（含写 Y0..Y2）；若运行中仍出现（ROM 损坏），执行器置 FAULT：附加输出 0、记事件、回退 last_good，不原地重试。基础联锁不受影响 |
+| 越界与非法指令 | 装入时静态校验全拒（含写 Y0..Y2）；运行期 FAULT 仅覆盖非法 opcode（操作数合法性由装载时静态校验保证）；若运行中仍出现（ROM 损坏），执行器置 FAULT：附加输出 0、记事件、回退 last_good，不原地重试。基础联锁不受影响 |
 | 看门狗 | VM 一定有界（≤1024 条、无跳转）；每帧执行完照旧喂看门狗；超预算记 `last_scan_us` |
 | 掉电 | 提交前后各有一致性保证：未写目录 → 旧附加程序；写完目录 → 新附加程序（已 CRC 校验）。不存在半有效生效程序 |
 | 无程序 / 内置缺省 | 程序槽和目录全空（或全坏）时不加载任何镜像，附加逻辑不执行（DO4 恒断），基础联锁 `phm_plc_scan` 永远运行，不可被擦除或改写 |
@@ -470,7 +470,7 @@ D3 的"模拟断电"用主机单测的存储端口桩（在写第 k 页后截断
 |---|---|
 | `03_固件/公共/include/phm_prog_img.h` · `src/phm_prog_img.c` | PHM-PRG 头/目录编解码、CRC32、`phm_prog_header_encode/decode`、`phm_prog_header_crc`、`phm_prog_check_code`、`phm_prog_validate`；返回码 `PHM_PROG_OK=0 / ERR_FORMAT=4 / ERR_STATIC=5 / ERR_CRC=6 / ERR_LENGTH=7` |
 | `03_固件/公共/include/phm_plc_vm.h` · `src/phm_plc_vm.c` | `phm_vm_t`（code/code_len/loaded/fault/acc/x_image/y_base/s_image/y_image/m/t[8]/c[8]）、`phm_vm_init/reset/load/scan`；数组 [8] 定时器与计数器 |
-| `03_固件/公共/test/test_prog.c` | 140 项检查：CRC 已知值、头/目录编解码、各错误码、静态校验逐项、逻辑/置位复位/跨帧 acc、TON/CTU 边界、装载失败不改状态、运行期非法指令 fault 且 Y3=0、1024 条满载、目录损坏 |
+| `03_固件/公共/test/test_prog.c` | 148 项检查：CRC 已知值、头/目录编解码、各错误码、静态校验逐项、逻辑/置位复位/跨帧 acc、TON/CTU 边界（含 CTU 饱和 65535、RST_T/RST_C 的 acc 门控）、装载失败不改状态、运行期非法指令 fault 且 Y3=0、1024 条满载、目录损坏与字段约束 |
 | `03_固件/公共/build_test.ps1` | 增加第三套 `phm_test_prog`（clang 构建并运行） |
 | `.github/workflows/ci.yml` | Ubuntu 任务新增 `phm_test_prog_san`（`-fsanitize=address,undefined -fno-omit-frame-pointer`） |
 | `04_工具脚本/plc_dl.py` | IL 汇编器、字节码打包、镜像校验、反汇编（标准库，CLI 子命令 asm/pack/validate/disasm） |
@@ -479,13 +479,30 @@ D3 的"模拟断电"用主机单测的存储端口桩（在写第 k 页后截断
 
 ### 11.2 验证结果（本机 2026-12-27）
 
-- `03_固件/公共/build_test.ps1`：`phm_test` 256 项 0 失败；`phm_test_app` 全部通过；`phm_test_prog` 140 项 0 失败；`ALL TESTS PASSED`。
+- `03_固件/公共/build_test.ps1`：`phm_test` 256 项 0 失败；`phm_test_app` 全部通过；`phm_test_prog` 148 项 0 失败；`ALL TESTS PASSED`。
 - VM 满载：1024 条 NOP+END 在主机（clang -O2）平均 0.67 µs/帧（10 万次循环）。
 - `test_plc_dl.py`：12 用例 OK。
 - Windows 无 gcc，CI Ubuntu 的 sanitizer 任务与本机 clang sanitizer 结果一致；见提交后的 Actions。
 - 跨语言交叉校验（C `phm_prog_validate` ↔ Python `validate_image`）：Python 生成的 84 B 示例镜像 C 判 0；改 1 字节判 6；截 1 字节判 7。
-- **ASan 发现并修正的测试缺陷**：首版 `test_prog.c` 的「1025 条」负例把 4132 B 镜像写进 4128 B 的 `img[]`（global-buffer-overflow，仅测试代码越界，产品代码无此问题）。已为负例单独开 `img_over[PHM_PROG_MAX_IMAGE + 4]` 并补长度断言；本机用 clang 21 `-fsanitize=address,undefined` 链接其动态运行库复跑，140 项 0 失败。
+- **ASan 发现并修正的测试缺陷**：首版 `test_prog.c` 的「1025 条」负例把 4132 B 镜像写进 4128 B 的 `img[]`（global-buffer-overflow，仅测试代码越界，产品代码无此问题）。已为负例单独开 `img_over[PHM_PROG_MAX_IMAGE + 4]` 并补长度断言；本机用 clang 21 `-fsanitize=address,undefined` 链接其动态运行库复跑，148 项 0 失败。
 
 ### 11.3 尚未做（D3–D7）
 
 程序槽/目录 Flash 存储与上电选择（`phm_prog_store`）、下载状态机与 Modbus 0x0100 窗口（`phm_prog_dl`、`phm_modbus`/`phm_app` 集成）、CDC 成帧、上板、文档其余章节与 README 同步（README 已同步测试数）。
+
+### 11.4 第四轮审查（issue #4，P1–P8）处理记录（2026-12-27 晚）
+
+审查范围 `1aef949..1bc05eb`，8 项均为低/建议级；架构一致性核查通过。处理如下：
+
+| 项 | 处理 |
+|---|---|
+| P1 §6 FAULT 口径 | 表「越界与非法指令」行补明「运行期 FAULT 仅覆盖非法 opcode（操作数合法性由装载时静态校验保证）」，与 §2.5 一致；代码不改 |
+| P2 RST_T/RST_C 语义 | 表 2-3 两行改为「若 acc 则 定时器清零 / 计数器清零」，与实现 `acc != 0` 门控一致 |
+| P3 test_prog 编号 | `test_prog.c` 头注释改用实现侧自编号 S1–S10，并注明与方案 §9.1 验收编号 V1–V10 为两套编号、不逐一对应 |
+| P4 测试覆盖 | 新增 CTU 计到 65535 饱和且不回转（2 条断言）、RST_C/RST_T 在 acc=0 时不清零（各 1 条）→ `phm_test_prog` 140→148 项 |
+| P5 disasm 总长 | `plc_dl.py` disasm 分支改传完整文件给 `print_header`，「总长」显示真实字节数；`test_plc_dl.py` 断言真实长度 |
+| P6 非法 flags 不落盘 | `asm` 先组装并校验镜像（flags 非法即返回，不写 code/image）、`pack` 先校验后写盘；`test_plc_dl.py` 增加 `--flags 2` 无残留文件的断言 |
+| P7 目录字段约束 | `phm_prog_dir_decode` 增加 rsv 全 0、active/last_good ∈ {0,1,0xFF} 的校验（头文件注释同步）；`test_dir_record` 增 4 条断言（rsv 非 0、active=2、last_good=0xFE 拒；last_good=0xFF 可回环） |
+| P8 y_image 类型 | `phm_vm_t.y_image` 由 `uint32_t` 改为 `uint16_t`，与 `phm_vm_scan` 返回及 bit0..3 语义一致 |
+
+验证（本机 2026-12-27 晚）：`03_固件/公共/build_test.ps1` → 256 / 全部通过 / 148 项 0 失败，ALL TESTS PASSED；`03_固件/平台层/build_test.ps1` → RUNNER TEST PASSED；`test_plc_dl.py` 12 用例 OK；clang 21 `-fsanitize=address,undefined` 复跑 `phm_test_prog` 148 项 0 失败。

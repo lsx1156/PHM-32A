@@ -134,7 +134,7 @@ uint32_t phm_prog_validate(const uint8_t *image, uint32_t len);
 
 /* ---------- 目录记录编解码 ---------- */
 void phm_prog_dir_encode(const phm_prog_dir_t *dir, uint8_t buf[PHM_PROG_DIR_SIZE]);
-/** 解码并按 magic + crc 判断记录是否完整；不合法返回 false */
+/** 解码并按 magic + crc + 字段约束（rsv 全 0、active/last_good ∈ {0,1,0xFF}）判断；不合法返回 false */
 bool phm_prog_dir_decode(const uint8_t buf[PHM_PROG_DIR_SIZE], phm_prog_dir_t *dir);
 
 #endif /* PHM_PROG_IMG_H */

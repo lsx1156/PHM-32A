@@ -48,7 +48,7 @@ typedef struct {
     uint16_t x_image;        /* X0..X15 输入映像 */
     uint16_t y_base;         /* 基础联锁输出映像（只读 Y0..Y2） */
     uint8_t  s_image;        /* S0..S7 系统位 */
-    uint32_t y_image;        /* 运行后 Y 映像（bit3 = 附加 Y3） */
+    uint16_t y_image;        /* 运行后 Y 映像（bit3 = 附加 Y3） */
     uint64_t m;              /* M0..M63 内部保持位，跨帧保持 */
     phm_vm_ton_t t[PHM_VM_TIMER_COUNT];
     phm_vm_ctu_t c[PHM_VM_COUNTER_COUNT];

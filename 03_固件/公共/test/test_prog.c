@@ -2,11 +2,13 @@
  * @file    test_prog.c
  * @brief   附加逻辑主机侧测试：PHM-PRG 镜像校验、目录记录、PHM-IL 虚拟机。
  *
- * 覆盖设计稿 V1.1 的 V1–V10：
- *   V1 空/短/超长镜像被拒；V2 头字段非法被拒；V3 CRC 被拒；V4 指令静态校验；
- *   V5 位逻辑真值表与 M 保持；V6 acc 跨帧保持；V7 TON 第 K 帧动作、断流清零；
- *   V8 CTU 上升沿计数、RST_C/RST_T；V9 Y3 只改 bit3、基础位不受影响、STOP 复位；
- *   V10 1024 条指令的扫描耗时（主机上仅作量级参照）。
+ * 实现侧用例编号 S1–S10（与设计方案 §9.1 的验收编号 V1–V10 是两套编号，勿混用；
+ * 方案 §9.1 的 V1–V10 见文档，本文件按实现覆盖点重新编号，不逐一对应）：
+ *   S1 空/短/超长镜像被拒；S2 头字段非法被拒；S3 CRC 被拒；S4 指令静态校验；
+ *   S5 位逻辑真值表与 M 保持；S6 acc 跨帧保持；S7 TON 第 K 帧动作、断流清零；
+ *   S8 CTU 上升沿计数、饱和 65535、RST_C/RST_T（仅 acc=1 才清零）；
+ *   S9 Y3 只改 bit3、基础位不受影响、STOP 复位；
+ *   S10 1024 条指令的扫描耗时（主机上仅作量级参照）。
  */
 #include <stdio.h>
 #include <string.h>
@@ -466,12 +468,23 @@ static void test_vm_timer_counter(void)
     y = phm_vm_scan(&g_vm, 1u, 0u, 0u);
     CHECK(g_vm.c[0].count == 3u, "CTU 继续累计 3");
 
+    /* ---- CTU 饱和到 65535，不回绕 ---- */
+    g_vm.c[0].count = 0xFFFEu;
+    g_vm.c[0].prev = 0u;
+    y = phm_vm_scan(&g_vm, 1u, 0u, 0u);
+    CHECK(g_vm.c[0].count == 0xFFFFu && (y & 0x0008u) != 0u, "CTU 计到 65535");
+    y = phm_vm_scan(&g_vm, 0u, 0u, 0u);
+    y = phm_vm_scan(&g_vm, 1u, 0u, 0u);
+    CHECK(g_vm.c[0].count == 0xFFFFu && (y & 0x0008u) != 0u, "CTU 到 65535 后饱和不再回绕");
+
     /* ---- RST_C ---- */
     VM_LOAD(prog_ctu_rst);
     y = phm_vm_scan(&g_vm, 1u, 0u, 0u);
     y = phm_vm_scan(&g_vm, 0u, 0u, 0u);
     y = phm_vm_scan(&g_vm, 1u, 0u, 0u);
     CHECK(g_vm.c[0].count == 2u && (y & 0x0008u) != 0u, "RST_C 前 count=2 done");
+    y = phm_vm_scan(&g_vm, 1u, 0u, 0u); /* X2=0 → RST_C 的 acc=0，不应清零 */
+    CHECK(g_vm.c[0].count == 2u && g_vm.c[0].done == 1u && (y & 0x0008u) != 0u, "acc=0 时 RST_C 不清计数");
     y = phm_vm_scan(&g_vm, (uint16_t)(1u | (1u << 2)), 0u, 0u); /* X2=1 → RST_C 执行 → count=0 */
     CHECK(g_vm.c[0].count == 0u && g_vm.c[0].done == 0u && (y & 0x0008u) == 0u, "X2=1 时 RST_C 清计数与 done");
     y = phm_vm_scan(&g_vm, 1u, 0u, 0u);
@@ -482,6 +495,8 @@ static void test_vm_timer_counter(void)
     y = phm_vm_scan(&g_vm, 1u, 0u, 0u);
     y = phm_vm_scan(&g_vm, 1u, 0u, 0u);
     CHECK((y & 0x0008u) != 0u && g_vm.t[1].done == 1u, "TON T1 K=2 第 2 帧完成");
+    y = phm_vm_scan(&g_vm, 1u, 0u, 0u); /* X2=0 → RST_T 的 acc=0，不应清零 */
+    CHECK(g_vm.t[1].elapsed == 2u && g_vm.t[1].done == 1u && (y & 0x0008u) != 0u, "acc=0 时 RST_T 不清零");
     y = phm_vm_scan(&g_vm, (uint16_t)(1u | (1u << 2)), 0u, 0u); /* X2=1 → RST_T → done=0, elapsed=0 */
     CHECK(g_vm.t[1].done == 0u && g_vm.t[1].elapsed == 0u && (y & 0x0008u) == 0u, "X2=1 时 RST_T 清 elapsed/done");
     y = phm_vm_scan(&g_vm, 1u, 0u, 0u);
@@ -606,6 +621,23 @@ static void test_dir_record(void)
     buf[0] ^= 0xFFu;
     CHECK(!phm_prog_dir_decode(buf, &d2), "magic 错 → 解码失败");
     CHECK(!phm_prog_dir_decode(NULL, &d2), "NULL 输入 → false");
+
+    /* 字段约束：rsv 必须全 0；active/last_good 只接受 0x00 / 0x01 / 0xFF */
+    d.rsv[0] = 1u;
+    phm_prog_dir_encode(&d, buf);
+    CHECK(!phm_prog_dir_decode(buf, &d2), "rsv 非 0 → 解码失败");
+    (void)memset(d.rsv, 0, sizeof(d.rsv));
+    d.active = 2u;
+    phm_prog_dir_encode(&d, buf);
+    CHECK(!phm_prog_dir_decode(buf, &d2), "active=2 → 解码失败");
+    d.active = 1u;
+    d.last_good = 0xFEu;
+    phm_prog_dir_encode(&d, buf);
+    CHECK(!phm_prog_dir_decode(buf, &d2), "last_good=0xFE → 解码失败");
+    d.last_good = 0xFFu;
+    phm_prog_dir_encode(&d, buf);
+    CHECK(phm_prog_dir_decode(buf, &d2) && d2.last_good == 0xFFu, "last_good=0xFF 可回环");
+    d.last_good = 0u;
 }
 
 int main(void)

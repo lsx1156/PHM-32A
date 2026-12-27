@@ -213,6 +213,7 @@ class TestCli(unittest.TestCase):
             self.assertEqual(r.returncode, 0, r.stderr)
             self.assertIn("TON T0, K=300", r.stdout)
             self.assertIn("OUT Y3", r.stdout)
+            self.assertIn("总长       %d 字节" % len(img), r.stdout)
 
             # 篡改 1 字节 → validate 必须失败并报 DL_ERR=6
             bad = os.path.join(td, "bad.prg")
@@ -231,6 +232,21 @@ class TestCli(unittest.TestCase):
                                capture_output=True, text=True, encoding="utf-8")
             self.assertEqual(r.returncode, 0, r.stderr)
             self.assertEqual(P.validate_image(Path(td, "p2.prg").read_bytes())[0], P.ERR_OK)
+
+            # 非法 flags：校验失败时不得落盘任何文件（不残留坏镜像）
+            bad_code = os.path.join(td, "noout.code.bin")
+            bad_img = os.path.join(td, "noout.prg")
+            r = subprocess.run([sys.executable, "-X", "utf8", os.path.join(_TOOLS, "plc_dl.py"),
+                                "asm", DEMO, "-o", bad_code, "--image", bad_img, "--flags", "2"],
+                               capture_output=True, text=True, encoding="utf-8")
+            self.assertNotEqual(r.returncode, 0)
+            self.assertFalse(os.path.exists(bad_code) or os.path.exists(bad_img))
+            bad_pack = os.path.join(td, "noout2.prg")
+            r = subprocess.run([sys.executable, "-X", "utf8", os.path.join(_TOOLS, "plc_dl.py"),
+                                "pack", code_out, "-o", bad_pack, "--flags", "2"],
+                               capture_output=True, text=True, encoding="utf-8")
+            self.assertNotEqual(r.returncode, 0)
+            self.assertFalse(os.path.exists(bad_pack))
 
 
 if __name__ == "__main__":

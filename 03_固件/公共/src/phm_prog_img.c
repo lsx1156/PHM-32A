@@ -310,6 +310,20 @@ bool phm_prog_dir_decode(const uint8_t buf[PHM_PROG_DIR_SIZE], phm_prog_dir_t *d
     if ((d.magic != PHM_PROG_DIR_MAGIC) || (d.crc != crc)) {
         return false;
     }
+    {
+        uint32_t i;
+        for (i = 0u; i < sizeof(d.rsv); i++) {
+            if (d.rsv[i] != 0u) {
+                return false;
+            }
+        }
+    }
+    if (!((d.active <= 1u) || (d.active == 0xFFu))) {
+        return false;
+    }
+    if (!((d.last_good <= 1u) || (d.last_good == 0xFFu))) {
+        return false;
+    }
     *dir = d;
     return true;
 }
