@@ -60,6 +60,11 @@ static uint32_t put_exception(uint8_t *rsp, uint32_t cap, uint8_t addr, uint8_t 
     return 5u;
 }
 
+uint32_t phm_mb_exception(uint8_t *rsp, uint32_t rsp_cap, uint8_t addr, uint8_t func, uint8_t ex)
+{
+    return put_exception(rsp, rsp_cap, addr, func, ex);
+}
+
 static uint32_t finish(uint8_t *rsp, uint32_t len)
 {
     uint16_t crc = phm_mb_crc16(rsp, len);

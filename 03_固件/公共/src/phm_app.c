@@ -9,6 +9,14 @@
 /* F3：持续越限期间限频写报警快照，10 ms 扫描节拍下 1000 次 = 10 s 一条 */
 #define PHM_RECORD_PERIOD_SCANS  1000u
 
+/* N10：阈值寄存器的合法范围（定标与 phm_modbus.h 一致：速度/加速度 x100，
+ * 温度 x10）。超量程的阈值会让判据永不动作或永远动作，必须在写入口拒掉。 */
+#define PHM_TH_VEL_WARN_MAX   1000u   /* 10.00 mm/s */
+#define PHM_TH_VEL_ALARM_MAX  3000u   /* 30.00 mm/s */
+#define PHM_TH_ACC_WARN_MAX   1000u   /* 10.00 g */
+#define PHM_TH_ACC_ALARM_MAX  3000u   /* 30.00 g */
+#define PHM_TH_TEMP_MAX       1500u   /* 150.0 C */
+
 static uint16_t to_u16(float v, float scale, uint16_t max)
 {
     float x = v * scale;
@@ -36,6 +44,30 @@ static void app_load_thresholds(phm_app_t *app)
     th.temp_alarm_c = (float)r[PHM_REG_TH_TEMP_ALARM] / 10.0f;
     th.trend_warn_c_per_min = app->alarm.th.trend_warn_c_per_min; /* 趋势阈值无寄存器 */
     app->alarm.th = th;
+}
+
+/* N10：阈值表的跨寄存器约束（alarm 必须严格大于 warn）与量程校验。
+ * 返回 true 表示可以接受；调用方在 false 时回滚寄存器并回异常码 03。 */
+static bool th_regs_valid(const phm_app_t *app)
+{
+    const uint16_t *r = app->mb.reg;
+    uint32_t vw = r[PHM_REG_TH_VEL_WARN];
+    uint32_t va = r[PHM_REG_TH_VEL_ALARM];
+    uint32_t aw = r[PHM_REG_TH_ACC_WARN];
+    uint32_t aa = r[PHM_REG_TH_ACC_ALARM];
+    uint32_t tw = r[PHM_REG_TH_TEMP_WARN];
+    uint32_t ta = r[PHM_REG_TH_TEMP_ALARM];
+
+    if ((vw < 1u) || (vw > PHM_TH_VEL_WARN_MAX) || (va <= vw) || (va > PHM_TH_VEL_ALARM_MAX)) {
+        return false;
+    }
+    if ((aw < 1u) || (aw > PHM_TH_ACC_WARN_MAX) || (aa <= aw) || (aa > PHM_TH_ACC_ALARM_MAX)) {
+        return false;
+    }
+    if ((tw > PHM_TH_TEMP_MAX) || (ta <= tw) || (ta > PHM_TH_TEMP_MAX)) {
+        return false;
+    }
+    return true;
 }
 
 void phm_app_init(phm_app_t *app, const phm_board_t *board, uint32_t log_base, uint32_t log_sectors)
@@ -168,9 +200,19 @@ uint32_t phm_app_on_modbus(phm_app_t *app, const uint8_t *req, uint32_t len,
 {
     uint32_t n;
     uint16_t cmd;
+    uint16_t saved[6];
 
     phm_app_sync_regs(app);
+    /* N10：先存一份阈值寄存器，写请求若把表写成非法组合则就地回滚 */
+    (void)memcpy(saved, &app->mb.reg[PHM_REG_TH_VEL_WARN], sizeof(saved));
     n = phm_mb_handle(&app->mb, req, len, rsp, cap);
+
+    if ((n >= 3u) && ((rsp[1] & 0x80u) == 0u) && ((rsp[1] == 0x06u) || (rsp[1] == 0x10u))) {
+        if (!th_regs_valid(app)) {
+            (void)memcpy(&app->mb.reg[PHM_REG_TH_VEL_WARN], saved, sizeof(saved));
+            n = phm_mb_exception(rsp, cap, rsp[0], rsp[1], 0x03u);
+        }
+    }
 
     /* 阈值写入后立即生效：寄存器表就是唯一真源（0x06/0x10 写后重新反序列化） */
     app_load_thresholds(app);

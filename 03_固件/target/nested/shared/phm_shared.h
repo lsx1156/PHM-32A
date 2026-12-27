@@ -66,8 +66,11 @@
 /* --- M4: FreeRTOS-on-core-1 status -----------------------------------
  * 0xD0 upwards was unused by M0..M3; core 0 reads these to prove that a
  * second RTOS is actually scheduling tasks on core 1 rather than spinning.
+ * SH_V_TCB 原来放在 0x9C，与 SH_RX_SEQ(4)（0x7C + 4*8）同址，vApplicationTickHook
+ * 每 tick 写 TCB 会把反向环第 4 槽的序号踩坏（issue #2 N1）。现挪到 0x14C，
+ * 即 SCS_POST 之后的空档、FLASH_BUSY 之前，并纳入下面的共享页布局表统一校验。
  */
-#define SH_V_TCB           (*(volatile unsigned int *)(SHARED_BASE + 0x9C))
+#define SH_V_TCB           (*(volatile unsigned int *)(SHARED_BASE + 0x14C))
 #define SH_V_WHOAMI_APP    (*(volatile unsigned int *)(SHARED_BASE + 0xD0))
 #define SH_V_APP_TICKS     (*(volatile unsigned int *)(SHARED_BASE + 0xD4))
 #define SH_V_APP_SEQ       (*(volatile unsigned int *)(SHARED_BASE + 0xD8))
@@ -147,18 +150,53 @@
 #define MAGIC_ALIVE   0xC0DE1234u
 #define MAGIC_CORE1   0x00000001u
 
-/* --- 编译期防重叠自检 -----------------------------------------------
- * 每一块必须在下一块开始之前结束。新增/挪动偏移时若撞车，这里直接编译失败，
- * 而不是等上板后看到 [ticks] 恒为 0 再来猜。
- * 注：上面从 0x148 起的注释用“0x188 起”的新位置。 */
-#if (0x130u + (7u * 4u)) > 0x154u
-#error "SH_SCS_POST(0..6) overlaps SH_V_FLASH_BUSY"
-#endif
-#if (0x168u + (8u * 4u)) > 0x188u
-#error "SH_P_VAL(0..7) overlaps SH_TICKS_CTRL"
-#endif
-#if (0x188u + (3u * 4u)) > 0x6000u
-#error "SH_TICKS_* runs past the end of the shared page"
-#endif
+/* --- 共享页布局表与编译期全页校验（issue #2 N1）---------------------
+ * 上面每一个 SH_* 偏移都必须落在下表的某个区段内，区段按起始地址升序、
+ * 互不重叠。新增/挪动字段时先改这张表；枚举与静态断言都由表派生，所以
+ * “漏查一段”不再可能：只要相邻两段 assert 全过，且首段从 0 起、末段到
+ * 0x6000 止，整页就被证明无重叠覆盖。 */
+#define SH_REGION_TABLE(X) \
+    X(IDENT,   0x000u, 0x010u) /* magic/counter/heart/whoami               */ \
+    X(CMD,     0x010u, 0x030u) /* 正向命令环 head/tail/slot0..3/spin/applied */ \
+    X(M2,      0x030u, 0x050u) /* M2 测量 V_FLASH_US..V_SWITCHES            */ \
+    X(SNAP,    0x050u, 0x074u) /* M3 seqlock 快照 seq + 8 个 32 位槽        */ \
+    X(RX,      0x074u, 0x0BCu) /* 反向环 head/tail + 8×(seq,val)           */ \
+    X(RES,     0x0BCu, 0x0D0u) /* M3 结果计数 REQ/DONE/RD/WR               */ \
+    X(M4,      0x0D0u, 0x100u) /* M4 FreeRTOS 状态与故障寄存器打包         */ \
+    X(M5,      0x100u, 0x114u) /* M5 微调度实验 mini/jitter/ticks/runs     */ \
+    X(SCSPRE,  0x114u, 0x130u) /* SCS 快照（进异常前）0..6                  */ \
+    X(SCSPOST, 0x130u, 0x14Cu) /* SCS 快照（出异常后）0..6                  */ \
+    X(TCB,     0x14Cu, 0x154u) /* 0x14C TCB 指针 + 4 B 空档（留作对齐）     */ \
+    X(FLBUSY,  0x154u, 0x15Cu) /* flash park 握手 busy/ack                 */ \
+    X(PARAM,   0x15Cu, 0x188u) /* M7-b 参数通道 seq/ack/err/8×val           */ \
+    X(TICKS,   0x188u, 0x194u) /* TICKS 每核 tick 生成器 ctrl/cnt0/cnt1     */ \
+    X(TAIL,    0x194u, 0x6000u) /* 未用尾部预留                              */
+
+#define SH_R_ENUM(n, s, e) SH_R_##n##_START = (s), SH_R_##n##_END = (e),
+enum { SH_REGION_TABLE(SH_R_ENUM) };
+
+#define SH_R_NONEMPTY(n, s, e) \
+    _Static_assert((e) > (s), "SH region " #n " is empty");
+SH_REGION_TABLE(SH_R_NONEMPTY)
+
+#define SH_R_ADJ(a, b) \
+    _Static_assert(SH_R_##a##_END <= SH_R_##b##_START, \
+                   "SH region " #a " overlaps " #b)
+SH_R_ADJ(IDENT, CMD);
+SH_R_ADJ(CMD, M2);
+SH_R_ADJ(M2, SNAP);
+SH_R_ADJ(SNAP, RX);
+SH_R_ADJ(RX, RES);
+SH_R_ADJ(RES, M4);
+SH_R_ADJ(M4, M5);
+SH_R_ADJ(M5, SCSPRE);
+SH_R_ADJ(SCSPRE, SCSPOST);
+SH_R_ADJ(SCSPOST, TCB);
+SH_R_ADJ(TCB, FLBUSY);
+SH_R_ADJ(FLBUSY, PARAM);
+SH_R_ADJ(PARAM, TICKS);
+SH_R_ADJ(TICKS, TAIL);
+_Static_assert(SH_R_IDENT_START == 0x000u, "shared page must start at IDENT");
+_Static_assert(SH_R_TAIL_END == 0x6000u, "shared page is 24 KiB (0x6000)");
 
 #endif /* PHM_SHARED_H */

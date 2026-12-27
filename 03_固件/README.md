@@ -1,6 +1,6 @@
 # PHM-32A 固件
 
-面向 RP2350B 的监测预警终端固件。当前阶段交付的是**与内核无关的公共层**：算法、判据、记录、协议全部可编译、可测试，且已在 PC 上跑通 252 项单元检查与一套业务闭环集成测试。
+面向 RP2350B 的监测预警终端固件。当前阶段交付的是**与内核无关的公共层**：算法、判据、记录、协议全部可编译、可测试，且已在 PC 上跑通 256 项单元检查与一套业务闭环集成测试。
 
 内核路线（FreeRTOS SMP / Zephyr）仍待指导教师定夺，因此本层刻意不依赖任何 RTOS API——换内核只重写 `platform/`，业务代码一行不动。
 
@@ -59,6 +59,21 @@ powershell -ExecutionPolicy Bypass -File 03_固件\公共\build_test.ps1
 | F6 容量口径 | `phm_record.h` 注明：每扇区 85 条（尾 16 B 不用）、`PHM_RECORD_TARGET=10000` 是目标值不是可读条数、`count` 为累计写入量 |
 | F7 看门狗 | `phm_app_on_scan_tick` 仅在 `vib_frames` 较上次有前进时才调用 `watchdog_feed`（振动采集挂死不再喂狗） |
 | F8 微调度追补 | `c1_sched` 的 `dispatch()` 在迟到超过 2 s 时不再连拍追补，重对齐到 `g_ms + period` |
+
+## 第二轮审查（issue #2）处理
+
+| 项 | 处理 |
+|---|---|
+| N1 共享页布局 | `phm_shared.h` 的 `SH_V_TCB` 从 0x9C（与 `SH_RX_SEQ(4)` 同址）挪到 0x14C；新增 `SH_REGION_TABLE(X)` 15 段布局表，编译期逐段检查非空、相邻不重叠、首尾覆盖 0x000–0x6000 |
+| N2 测试越界 / CI | `test_main.c` 环测试缓冲区 64→256 字节（新增 64 字节 `chunk` 走逐段路径）；CI 新增 Ubuntu 任务，用 GCC ASan+UBSan 跑公共层单元、业务闭环与平台层 runner 三套测试 |
+| N3 工具脚本硬编码路径 | `04_工具脚本/run_all.ps1`、`bench_ab.ps1` 改为 `Get-Command python` 探测，找不到再回退到当前用户的 Python 3.12 标准路径，仍不存在则报错退出；不再含任何用户名占位符 |
+| N4 死副本 | 删除 `03_固件/target/nested/core0_zephyr/` 顶层的 `main.c`、`flashlog.c` 两份过期副本（构建只用 `src/` 下的） |
+| N5 环内存序 | `phm_ring.c` 加 M4/AArch64 `dmb sy`（主机回退 C11 seq_cst 栅栏）：写侧数据写完再发布 head，读侧先看到 head 再读数据、读完再推 tail；`phm_ring_init` 拒绝非 2 的幂容量并把环置为 0 容量，读写安全返回 0。新增对应单元检查 |
+| N6 快照内存序 | `c1_rtos/main.c` 快照读侧在读完 seq1（偶）之后加 `dmb sy` 再读数据，与写侧发布屏障配对 |
+| N7 停核超时 | `flashlog.c` 的 `flash_busy_begin()` 改为返回状态：超时 20 ms 且 Core1 已启动（`SH_V_DONE != 0`）时撤销 BUSY、累加 `g_flash_skips`（`flashlog_skipped()`，`[hb]` 日志里可见 flash_skips），本次擦写整体放弃并返回错误；开机自检阶段（Core1 未启动）照常进行 |
+| N8 扫描校验 / 死代码 | `flashlog_scan()` 增加 `r->seq == i` 校验（掉电半页残留的 0xFF 记录不再被当成有效记录）；`log_program_page()` 的无效对齐判断（恒为 0）删除 |
+| N9 带内 RMS 口径 | `phm_dsp.c` 的 `band_rms_mm_s` 注释改为实测口径：纯音读数比 1.000–1.007；带限白噪声 64 帧平均 0.949 ± 0.211（单帧卡方涨落，-5% 系统偏差在阈值裕度内） |
+| N10 阈值校验 | `phm_app_on_modbus()` 写入后校验阈值表：速度预警 0.01–10.00 mm/s、报警 ≤30.00 mm/s 且严格大于预警；加速度同尺度；温度 0–150.0 ℃ 且报警严格大于预警。非法则回滚寄存器、返回 Modbus 异常码 03（`phm_mb_exception()`）。`test_app.c` 覆盖单写、多写与回滚 |
 
 ## 接入内核的契约
 

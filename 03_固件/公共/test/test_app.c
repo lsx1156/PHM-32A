@@ -233,6 +233,36 @@ int main(void)
             (void)printf("  [FAIL] CMD 命令未处理或未清零（M3）\n");
             return 1;
         }
+
+        /* issue #2 N10：阈值写入口的范围与跨寄存器校验（非法回异常 03 并回滚） */
+        req[1] = 0x06u; req[3] = (uint8_t)PHM_REG_TH_TEMP_WARN; req[4] = 0x03u; req[5] = 0x84u; /* 900 = 90.0 C >= 报警 85.0 C */
+        crc = phm_mb_crc16(req, 6u); req[6] = (uint8_t)(crc & 0xFFu); req[7] = (uint8_t)(crc >> 8);
+        n = phm_app_on_modbus(&app, req, 8u, rsp, sizeof(rsp));
+        if ((n != 5u) || (rsp[1] != 0x86u) || (rsp[2] != 0x03u) || (app.alarm.th.temp_warn_c > 20.01f) ||
+            (app.mb.reg[PHM_REG_TH_TEMP_WARN] != 200u)) {
+            (void)printf("  [FAIL] 阈值 warn>=alarm 未被拒收或未回滚（N10）\n");
+            return 1;
+        }
+        req[1] = 0x06u; req[3] = (uint8_t)PHM_REG_TH_VEL_WARN; req[4] = 0u; req[5] = 0u; /* 0 超下限 */
+        crc = phm_mb_crc16(req, 6u); req[6] = (uint8_t)(crc & 0xFFu); req[7] = (uint8_t)(crc >> 8);
+        n = phm_app_on_modbus(&app, req, 8u, rsp, sizeof(rsp));
+        if ((n != 5u) || (rsp[1] != 0x86u) || (rsp[2] != 0x03u) || (app.mb.reg[PHM_REG_TH_VEL_WARN] != 140u)) {
+            (void)printf("  [FAIL] 超量程阈值未被拒收（N10）\n");
+            return 1;
+        }
+        {
+            /* 0x10 多写：速度预警 300x100 / 报警 200x100 顺序颠倒 */
+            uint8_t w[16];
+            w[0] = PHM_MB_SLAVE_ADDR; w[1] = 0x10u; w[2] = 0u; w[3] = (uint8_t)PHM_REG_TH_VEL_WARN;
+            w[4] = 0u; w[5] = 2u; w[6] = 4u; w[7] = 0x01u; w[8] = 0x2Cu; w[9] = 0x00u; w[10] = 0xC8u;
+            crc = phm_mb_crc16(w, 11u); w[11] = (uint8_t)(crc & 0xFFu); w[12] = (uint8_t)(crc >> 8);
+            n = phm_app_on_modbus(&app, w, 13u, rsp, sizeof(rsp));
+            if ((n != 5u) || (rsp[1] != 0x90u) || (rsp[2] != 0x03u) ||
+                (app.mb.reg[PHM_REG_TH_VEL_WARN] != 140u) || (app.mb.reg[PHM_REG_TH_VEL_ALARM] != 280u)) {
+                (void)printf("  [FAIL] 0x10 非法阈值组合未被拒收或未回滚（N10）\n");
+                return 1;
+            }
+        }
     }
 
     (void)printf("结果: 全部通过\n");

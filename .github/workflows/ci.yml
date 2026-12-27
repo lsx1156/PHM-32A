@@ -26,3 +26,35 @@ jobs:
         shell: pwsh
         run: |
           powershell -NoProfile -ExecutionPolicy Bypass -File "03_固件\平台层\build_test.ps1"
+
+  # issue #2 N2：Windows 侧没有 ASan/UBSan，跨平台未定义行为（越界读写、未对齐访问）
+  # 只有在 Linux + GCC sanitizer 下才会被当场抓住。此任务与上面的 Windows 任务并行。
+  host-tests-linux-sanitizers:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 公共层单元测试（ASan + UBSan）
+        shell: bash
+        run: |
+          cd "03_固件/公共"
+          gcc -std=c11 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined \
+              -fno-omit-frame-pointer -I include src/*.c test/test_main.c -lm -o phm_test_san
+          ./phm_test_san
+
+      - name: 业务闭环测试（ASan + UBSan）
+        shell: bash
+        run: |
+          cd "03_固件/公共"
+          gcc -std=c11 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined \
+              -fno-omit-frame-pointer -I include src/*.c test/test_app.c -lm -o phm_test_app_san
+          ./phm_test_app_san
+
+      - name: 平台层 runner 测试（ASan + UBSan）
+        shell: bash
+        run: |
+          cd "03_固件/平台层"
+          gcc -std=c11 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined \
+              -fno-omit-frame-pointer -I ../公共/include -I include \
+              ../公共/src/*.c src/*.c test/test_runner.c -lm -o phm_test_runner_san
+          ./phm_test_runner_san

@@ -9,9 +9,9 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
-$py = '<USER>\AppData\Local\Programs\Python\Python312\python.exe'
-
-if (-not (Test-Path $py)) { $py = 'python' }
+$pyCmd = Get-Command python -ErrorAction SilentlyContinue
+$py = if ($pyCmd) { $pyCmd.Source } else { Join-Path $env:LOCALAPPDATA 'Programs\Python\Python312\python.exe' }
+if (-not (Test-Path $py)) { throw 'python not found: add python to PATH or install Python 3.12' }
 
 Write-Host '== 1/3 重建文档与图纸 ==' -ForegroundColor Cyan
 if (-not $SkipBuild) {

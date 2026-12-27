@@ -57,6 +57,7 @@ static struct logrec g_page[REC_PER_PAGE];
 static uint32_t g_page_fill;
 static uint32_t g_next_slot;
 static int g_log_full_warned;
+static uint32_t g_flash_skips;   /* issue #2 N7：等不到 Core1 停核 ACK 而放弃的擦写次数 */
 
 static inline const struct logrec *slot_ptr(uint32_t i)
 {
@@ -73,9 +74,11 @@ static inline const struct pblk *pblk_ptr(uint32_t page)
  * 核 0 擦写片内 flash 时 XIP 会短暂关闭，核 1 若仍在取指 flash 就会取到
  * 总线错误（此前表现为日志写几页后 alive=0）。协议：核 0 置 BUSY，等核 1
  * 在自己的 RAM 停核函数里置 ACK，才允许擦写；结束后清 BUSY 并等 ACK 归零。
- * 核 1 尚未启动（开机自检阶段）时 ACK 不会到来，超时后照常继续。
+ * 核 1 尚未启动（开机自检阶段，SH_V_DONE == 0）时 ACK 不会到来，此时没有取指
+ * 冲突，超时后照常继续；核 1 已在跑却等不到 ACK（20 ms）则放弃本次擦写并累加
+ * 错误计数——证据可以缺，不能带病硬闯（issue #2 N7）。
  */
-static void flash_busy_begin(void)
+static int flash_busy_begin(void)
 {
 	int i;
 
@@ -84,10 +87,18 @@ static void flash_busy_begin(void)
 
 	for (i = 0; i < 20000; i++) {
 		if (SH_V_FLASH_ACK != 0u) {
-			return;
+			return 0;
 		}
 		k_busy_wait(1);
 	}
+	if (SH_V_DONE == 0u) {
+		return 0;   /* 开机自检阶段，Core1 还没起来 */
+	}
+	/* Core1 已在运行却没有停核确认：不碰 flash，撤销请求并记一次跳过 */
+	SH_V_FLASH_BUSY = 0u;
+	g_flash_skips++;
+	printk("[flog] park timeout, skip flash op (skips=%u)\n", (unsigned)g_flash_skips);
+	return -1;
 }
 
 static void flash_busy_end(void)
@@ -122,11 +133,13 @@ static int log_program_page(uint32_t page)
 {
 	int key;
 
-	if ((page >= PAGE_MAX) || ((page * 256u) % 256u) != 0u) {
+	if (page >= PAGE_MAX) {
 		return -1;
 	}
 
-	flash_busy_begin();
+	if (flash_busy_begin() != 0) {
+		return -1;
+	}
 	key = irq_lock();
 	flash_range_program(LOG_BASE + page * 256u, (const uint8_t *)g_page, 256u);
 	flash_flush_cache();
@@ -146,6 +159,11 @@ uint32_t flashlog_scan(uint32_t *last_uptime, uint32_t *last_seq)
 		if (r->magic != LOG_MAGIC) {
 			continue;
 		}
+		/* issue #2 N8：seq 必须等于槽位号。掉电半页编程可能留下 magic 有效而
+		 * seq 为 0xFF 的残记录，不校验会把续写点顶到 REC_MAX（日志假满）。 */
+		if (r->seq != i) {
+			continue;
+		}
 		valid++;
 		if (r->seq >= maxseq) {
 			maxseq = r->seq;
@@ -154,14 +172,15 @@ uint32_t flashlog_scan(uint32_t *last_uptime, uint32_t *last_seq)
 	}
 
 	if (valid == 0u) {
-		int key = irq_lock();
-
-		flash_busy_begin();
-		flash_range_erase(LOG_BASE, LOG_SIZE);
-		flash_flush_cache();
-		flash_busy_end();
-		irq_unlock(key);
 		g_next_slot = 0;
+		if (flash_busy_begin() == 0) {
+			int key = irq_lock();
+
+			flash_range_erase(LOG_BASE, LOG_SIZE);
+			flash_flush_cache();
+			irq_unlock(key);
+			flash_busy_end();
+		}
 	} else {
 		/* 从最大序号之后继续，并向上取整到页边界：部分写满的页整页丢弃，
 		 * 否则下一次 flush 会落在页内偏移上（历史故障点）。 */
@@ -233,6 +252,12 @@ uint32_t flashlog_next_slot(void)
 int flashlog_full(void)
 {
 	return (g_next_slot >= REC_MAX) ? 1 : 0;
+}
+
+/* 等不到 Core1 停核确认而放弃的擦写次数（issue #2 N7） */
+uint32_t flashlog_skipped(void)
+{
+	return g_flash_skips;
 }
 
 /* ---------------- 参数块：A/B 两扇区，扇区内按 256 B 槽位追加 ----------------
@@ -350,7 +375,9 @@ int flashparam_save(const int32_t *vals, uint32_t seq)
 
 	/* 时序探针：(wait_ack / erase / prog / flush / total) */
 	t0 = k_cycle_get_32();
-	flash_busy_begin();
+	if (flash_busy_begin() != 0) {
+		return -1;   /* 未停核，放弃本次保存，旧参数块仍然有效 */
+	}
 	t1 = k_cycle_get_32();
 	key = irq_lock();
 	if (need_erase) {

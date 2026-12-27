@@ -1,4 +1,4 @@
-﻿/*
+/*
  * PHM-32A nested kernel, M4: FreeRTOS on core 1 (single core, no MPU).
  *
  * Core 0 runs Zephyr and starts this image with the SIO FIFO handshake:
@@ -121,6 +121,9 @@ static void task_vib(void *arg)
         do {
             s1 = SH_SNAP_SEQ;
             if (s1 & 1u) { continue; }
+            /* issue #2 N6：acquire 屏障——确保先读到 seq 再读 payload，
+             * 与核心 0 的写侧“数据后、seq 前”的两条 dmb 配对。 */
+            __asm volatile("dmb sy" ::: "memory");
             v0 = SH_SNAP(0);
             v1 = SH_SNAP(1);
             s2 = SH_SNAP_SEQ;
@@ -378,4 +381,3 @@ void (*const c1_vectors[16])(void) = {
     PendSV_Handler,              /* 14 PendSV */
     SysTick_Handler,             /* 15 SysTick */
 };
-

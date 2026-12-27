@@ -58,4 +58,10 @@ uint16_t phm_mb_crc16(const uint8_t *buf, uint32_t len);
 uint32_t phm_mb_handle(phm_mb_t *mb, const uint8_t *req, uint32_t req_len,
                        uint8_t *rsp, uint32_t rsp_cap);
 
+/**
+ * 由业务层在拒绝一次已写入的非法寄存器值后调用：生成 Modbus 异常响应。
+ * （issue #2 N10：阈值表跨寄存器约束只有业务层知道，故异常响应由其补发）
+ */
+uint32_t phm_mb_exception(uint8_t *rsp, uint32_t rsp_cap, uint8_t addr, uint8_t func, uint8_t ex);
+
 #endif /* PHM_MODBUS_H */

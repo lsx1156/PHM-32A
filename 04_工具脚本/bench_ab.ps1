@@ -12,7 +12,9 @@ $dir03 = (Get-ChildItem -Path $root -Directory | Where-Object { $_.Name -like '0
 $uf2 = Join-Path $dir03 'target\nested\phm_bench_ab.uf2'
 $flash = Join-Path $scriptDir 'flash_target.py'
 $report = Join-Path $scriptDir 'bench_result.py'
-$py = '<USER>\AppData\Local\Programs\Python\Python312\python.exe'
+$pyCmd = Get-Command python -ErrorAction SilentlyContinue
+$py = if ($pyCmd) { $pyCmd.Source } else { Join-Path $env:LOCALAPPDATA 'Programs\Python\Python312\python.exe' }
+if (-not (Test-Path $py)) { Write-Output 'python not found: add python to PATH or install Python 3.12'; exit 1 }
 Write-Output "uf2=$uf2"
 Write-Output "py=$py"
 

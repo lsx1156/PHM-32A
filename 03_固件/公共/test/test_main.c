@@ -45,8 +45,9 @@ static void test_ring(void)
 {
     static uint8_t mem[256];
     phm_ring_t r;
-    uint8_t in[64];
-    uint8_t out[64];
+    uint8_t in[256];        /* issue #2 N2: 写/读 200/180 字节必须落在缓冲区内 */
+    uint8_t out[256];
+    uint8_t chunk[64];      /* 小段，用来把 256 字节的环按 64 字节逐次填满 */
     uint32_t i;
     uint32_t n;
 
@@ -57,6 +58,7 @@ static void test_ring(void)
     for (i = 0u; i < sizeof(in); i++) {
         in[i] = (uint8_t)i;
     }
+    (void)memcpy(chunk, in, sizeof(chunk));
     CHECK(phm_ring_write(&r, in, sizeof(in)) == sizeof(in), "整段写入成功");
     n = phm_ring_read(&r, out, sizeof(out));
     CHECK(n == sizeof(out), "整段读出长度一致");
@@ -70,17 +72,23 @@ static void test_ring(void)
     /* 溢出时整段拒绝，并累计丢弃 */
     (void)phm_ring_reset(&r);
     CHECK(phm_ring_write(&r, mem, 0u) == 0u, "零长度写入无副作用");
-    for (i = 0u; i < (sizeof(mem) / sizeof(in)); i++) {
-        CHECK(phm_ring_write(&r, in, sizeof(in)) == sizeof(in), "逐段填满");
+    for (i = 0u; i < (sizeof(mem) / sizeof(chunk)); i++) {
+        CHECK(phm_ring_write(&r, chunk, sizeof(chunk)) == sizeof(chunk), "逐段填满");
     }
-    CHECK(phm_ring_write(&r, in, sizeof(in)) == 0u, "空间不足整段拒绝");
-    CHECK(r.dropped == sizeof(in), "丢弃计数准确");
+    CHECK(phm_ring_write(&r, chunk, sizeof(chunk)) == 0u, "空间不足整段拒绝");
+    CHECK(r.dropped == sizeof(chunk), "丢弃计数准确");
     /* issue #1 m1：写 200 后剩 56，再写 64 被整段拒绝 → 丢弃计数应为 64 而非 8 */
     phm_ring_init(&r, mem, sizeof(mem));
     (void)phm_ring_write(&r, in, 200u);
-    CHECK(phm_ring_write(&r, in, sizeof(in)) == 0u, "剩余空间不足时整段拒绝");
-    CHECK(r.dropped == sizeof(in), "丢弃计数按整帧 len 计");
+    CHECK(phm_ring_write(&r, chunk, sizeof(chunk)) == 0u, "剩余空间不足时整段拒绝");
+    CHECK(r.dropped == sizeof(chunk), "丢弃计数按整帧 len 计");
 
+    /* issue #2 N5：容量非 2 的幂必须拒绝初始化，后续读写不得越界 */
+    phm_ring_init(&r, mem, 100u);
+    CHECK((r.buf == NULL) && (r.cap == 0u), "非 2 的幂容量被拒绝");
+    CHECK(phm_ring_space(&r) == 0u, "无效环空间为 0");
+    CHECK(phm_ring_write(&r, in, 10u) == 0u, "无效环写返回 0");
+    CHECK(phm_ring_read(&r, out, 10u) == 0u, "无效环读返回 0");
 }
 
 /* ---------------- 振动特征 ---------------- */
