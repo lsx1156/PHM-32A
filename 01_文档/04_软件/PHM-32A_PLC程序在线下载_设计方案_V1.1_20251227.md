@@ -1,12 +1,14 @@
 # PHM-32A 软 PLC 程序在线下载设计方案
 
-版本 V1.1（草案） · 2026-12-27 · 状态：**设计稿，未实现**
+版本 V1.1（草案） · 2026-12-27 · 状态：**D1–D2 主机侧已实现并通过；D3–D7 未开始**（见 §11 实现记录）
 
 适用基线：固件 `1aef949`、《PHM-32A 分板与板间接口定义 V1.1》、《PHM-32A 架构设计规范 V0.3》第 3.3 条（软 PLC 虚拟机）。
 
 本文只做设计，不改代码、不并入《范围冻结与交付边界》，也不更新其中的"下一阶段"。文中未标注"实测"的数字均为设计目标。
 
 **V1.1 修订（2026-12-27 已拍板）**：一期仅 **STOP 下载**；编程口仅 **USB CDC**；用户程序为 **附加逻辑**（不改写基础联锁与 DO1–DO3，只驱动 DO4 与内部 M/T/C）；本稿**只作设计稿**。指令集沿用 v1.0 的 15 条（§2.3）。V1.0 原文保留，不再修改。
+
+**2026-12-27 晚更新**：用户指示「你搞主机侧能动的」。D1–D2（VM 解释器、镜像校验、主机单测、`plc_dl.py asm/pack/validate/disasm`）已落地，实现口径以 §11 为准；D3–D7 仍未动。
 
 ---
 
@@ -40,7 +42,7 @@
 
 ---
 
-## 2. 程序模型：PHM-IL v1.0（提议）
+## 2. 程序模型：PHM-IL v1.0（主机侧已实现）
 
 ### 2.1 执行语义
 
@@ -98,8 +100,12 @@ VM  : 仅 RUN 时执行；从 0 号指令顺序执行到 END；acc 为 1 位逻�
 | Yn | 0x0100 + n（n = 0..15） | 仅 Y3（OUT/SET/RST） |
 | Mn | 0x0200 + n（n = 0..63） | 是 |
 | Sn | 0x0300 + n（n = 0..7） | 否 |
+| Tn | 0x0400 + n（n = 0..7） | 否（TON 指令内部置 done） |
+| Cn | 0x0500 + n（n = 0..7） | 否（CTU 指令内部置 done） |
 
 写目标校验：OUT/SET/RST 的操作数 `a` 只允许 `M0..M63` 或 `Y3`（0x0103）；出现 Y0..Y2、X、S 或越界编号一律拒绝装载（DL_ERR=5）。
+
+位地址可达性（主机实现口径，2026-12-27）：LD/LDN/AND/ANDN/OR/ORN 要求 [23:16]=0 且 a 落在可读区（X0..15、Y0..15、M0..63、S0..7、T0..7、C0..7）；OUT/SET/RST 要求 [23:16]=0 且 a = M0..63 或 Y3；TON/CTU 取 [23:16]=n∈0..7、[15:0]=K（0..65535 均合法）；RST_T/RST_C 要求 [23:16]=n∈0..7 且 a=0；NOP 整字必须为 0，END 必须为 0x7F000000 且只允许最后一条。不满足者一律 DL_ERR=5。
 
 表 2-3 指令表（v1.0 最小集）
 
@@ -143,6 +149,7 @@ v1.0 不含：跳转、循环、间接寻址、浮点、乘法除法、字比较
 - 静态上限 `PHM_PLC_MAX_INST = 1024` 条（4 KB 代码）。
 - 目标：1024 条满载单帧 ≤ 1.2 ms（《规范》表 3-2 给"指令执行（梯形图/逻辑）"的预算就是 1.2 ms），设计期望 < 0.3 ms，上板实测后冻结上限。
 - 解释器每帧不做内存越界检查：所有操作数在装入时已静态校验；越界即拒装，因此运行时无分支可越界。
+- **2026-12-27 主机实测**（clang -O2，Windows PC，非目标板）：1024 条 NOP+END、10 万次循环，平均 **0.67 µs/帧**；上板后需复测再冻结上限。
 
 ---
 
@@ -174,6 +181,8 @@ CRC32：IEEE 802.3（反射多项式 0xEDB88320，初值 0xFFFFFFFF，末异或 
 4. 每条 opcode 在表 2-3 内；位操作数的区码合法，写目标只能是 M0..M63 或 Y3（写 Y0..Y2、X、S 一律拒绝）；
 5. flags 未定义位为 0；fmt_ver 为已知版本；
 6. 整帧 CRC32 与下载 BEGIN 时主机给的镜像 CRC 一致。
+
+主机实现（`phm_prog_validate`）的检查顺序与返回码：头格式（magic / fmt_ver=0x0100 / flags 未定义位 / reserved=0 / code_len∈1..1024）→ DL_ERR=4；长度 ≠ 32+4×code_len → 7；hdr_crc、code_crc 不符 → 6；静态校验（§2.3 全量）→ 5；全过 → 0。flags 的 bit0 不强制为 1，0 或 1 皆可（下载状态机在 D4 再按一期 STOP-only 约定使用）。
 
 ---
 
@@ -321,8 +330,9 @@ n 最大 32 → 一帧 35 个寄存器、70 字节数据区；RTU 请求 79 B，
 
 ### 5.8 上位机工具（`04_工具脚本/plc_dl.py`，拟）
 
-子命令：`asm`（IL 文本→指令、查错）· `pack`（→PHM-PRG、填 CRC、打印摘要）· `download`（会话，串口或 CDC）· `status` · `rollback`。
-示例：`python plc_dl.py download --port COM11 --src demo.il`；先 asm/pack 在本地校验一遍再发。
+- **已实现**（2026-12-27）：`asm`（IL 文本→指令与静态校验）· `pack`（code→PHM-PRG，填头/CRC）· `validate`（镜像校验）· `disasm`（反汇编）。`asm source [-o OUT.code.bin] [--image FILE] [--build-id N] [--prog-ver N] [--flags N]`；`pack code [-o OUT.prg]`；`validate image`；`disasm file`。
+- 示例：`python 04_工具脚本/plc_dl.py asm 04_工具脚本/plc_demo.il --image 04_工具脚本/demo.prg --build-id 1234 --prog-ver 2`；单测：`python 04_工具脚本/verify/test_plc_dl.py`。
+- **未实现（D4）**：`download`（会话，串口或 CDC）· `status` · `rollback`。
 
 ---
 
@@ -342,6 +352,8 @@ n 最大 32 → 一帧 35 个寄存器、70 字节数据区；RTU 请求 79 B，
 ---
 
 ## 7. 代码结构（拟新增 / 修改）
+
+**2026-12-27 进度**：下表前两行（`phm_plc_vm.h/.c`、`phm_prog_img.h/.c`）与 `test_prog.c`、`plc_dl.py`（asm/pack/validate/disasm）已实现；其余各行未动。
 
 | 文件 | 职责 | 依赖 |
 |---|---|---|
@@ -373,6 +385,8 @@ RAM 预算：VM 状态 < 512 B（M 8 B + T 8×4 + C 8×4 + acc/halt 等）；镜
 | D6 | 上板验证（仅 USB CDC） | 1 天 | 表 9-2 全部过、表 9-1 的 V10 在板上复验；记录下载耗时、抖动、Flash 停核时间 |
 | D7 | README / 接口定义 / 论文材料回写 | 0.5 天 | 文档一致；审阅者可按文档复现 |
 | 合计 | 核心 4–5 天，含验证与文档 6–7 天 | | |
+
+**进度（2026-12-27 晚）**：D1、D2 已完成并通过主机验证（§11）；D3–D7 未开始。
 
 D1 的"满载 ≤ 1.2 ms"来自《规范》表 3-2 的指令执行预算；实测后若远低于，可与导师确认是否提高指令上限。
 D3 的"模拟断电"用主机单测的存储端口桩（在写第 k 页后截断重开）完成；真板断电阻断试验放 D6（可选）。
@@ -439,6 +453,38 @@ D3 的"模拟断电"用主机单测的存储端口桩（在写第 k 页后截断
 1. 一期按 **STOP 下载**（下载前后各写一次运行模式寄存器）；RUN 中热切换不做。
 2. 编程口首期只用 **USB CDC**；RS485 不在本期。
 3. 用户程序为**附加逻辑**：不改写基础联锁与 DO1–DO3，只驱动 DO4 与内部 M/T/C。
-4. 该计划**只作设计稿**：不改代码、不并入《范围冻结与交付边界》、不更新其"下一阶段"。
+4. 该计划**只作设计稿**：不改代码、不并入《范围冻结与交付边界》、不更新其"下一阶段"。（**2026-12-27 晚已变更**：用户指示先做主机侧，D1–D2 已实现，见 §11；第 4 条不再适用。）
 
 **遗留未答**：指令集按 §2.3 的 15 条（位逻辑 + TON + CTU）沿用；字运算仍留 v1.1。如无异议，D0 时一并冻结。
+
+
+---
+
+## 11. 主机侧实现记录（2026-12-27 晚）
+
+用户指示「你搞主机侧能动的」后，按 §8 完成 D1–D2（D3–D7 未动，上板相关仍为设计）。基线 `38e039e`，实现文件在 `03_固件/公共/include|src|test` 与 `04_工具脚本`。
+
+### 11.1 新增与修改的文件
+
+| 文件 | 内容 |
+|---|---|
+| `03_固件/公共/include/phm_prog_img.h` · `src/phm_prog_img.c` | PHM-PRG 头/目录编解码、CRC32、`phm_prog_header_encode/decode`、`phm_prog_header_crc`、`phm_prog_check_code`、`phm_prog_validate`；返回码 `PHM_PROG_OK=0 / ERR_FORMAT=4 / ERR_STATIC=5 / ERR_CRC=6 / ERR_LENGTH=7` |
+| `03_固件/公共/include/phm_plc_vm.h` · `src/phm_plc_vm.c` | `phm_vm_t`（code/code_len/loaded/fault/acc/x_image/y_base/s_image/y_image/m/t[8]/c[8]）、`phm_vm_init/reset/load/scan`；数组 [8] 定时器与计数器 |
+| `03_固件/公共/test/test_prog.c` | 139 项检查：CRC 已知值、头/目录编解码、各错误码、静态校验逐项、逻辑/置位复位/跨帧 acc、TON/CTU 边界、装载失败不改状态、运行期非法指令 fault 且 Y3=0、1024 条满载、目录损坏 |
+| `03_固件/公共/build_test.ps1` | 增加第三套 `phm_test_prog`（clang 构建并运行） |
+| `.github/workflows/ci.yml` | Ubuntu 任务新增 `phm_test_prog_san`（`-fsanitize=address,undefined -fno-omit-frame-pointer`） |
+| `04_工具脚本/plc_dl.py` | IL 汇编器、字节码打包、镜像校验、反汇编（标准库，CLI 子命令 asm/pack/validate/disasm） |
+| `04_工具脚本/plc_demo.il` | 13 条示例程序（基础联锁附加逻辑演示） |
+| `04_工具脚本/verify/test_plc_dl.py` | 12 个 unittest 用例（CRC、头字段、全 op 编码、非法汇编、CLI 往返、坏镜像） |
+
+### 11.2 验证结果（本机 2026-12-27）
+
+- `03_固件/公共/build_test.ps1`：`phm_test` 256 项 0 失败；`phm_test_app` 全部通过；`phm_test_prog` 139 项 0 失败；`ALL TESTS PASSED`。
+- VM 满载：1024 条 NOP+END 在主机（clang -O2）平均 0.67 µs/帧（10 万次循环）。
+- `test_plc_dl.py`：12 用例 OK。
+- 跨语言交叉校验（C `phm_prog_validate` ↔ Python `validate_image`）：Python 生成的 84 B 示例镜像 C 判 0；改 1 字节判 6；截 1 字节判 7。
+- Windows 本机无 gcc，ASan/UBSan 交 CI Ubuntu 任务；结果见提交后的 Actions。
+
+### 11.3 尚未做（D3–D7）
+
+程序槽/目录 Flash 存储与上电选择（`phm_prog_store`）、下载状态机与 Modbus 0x0100 窗口（`phm_prog_dl`、`phm_modbus`/`phm_app` 集成）、CDC 成帧、上板、文档其余章节与 README 同步（README 已同步测试数）。

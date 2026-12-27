@@ -96,14 +96,26 @@
 
 ### 固件主机侧测试（CI）
 
-不依赖硬件的两套测试，GitHub Actions 在每次改动 `03_固件/**` 时自动运行（`.github/workflows/ci.yml`）：
+不依赖硬件的三套测试，GitHub Actions 在每次改动 `03_固件/**` 时自动运行（`.github/workflows/ci.yml`）：
 
 | 套件 | 脚本 | 内容 |
 |---|---|---|
-| 公共层 | `03_固件/公共/build_test.ps1` | `phm_test` 单元测试 + `phm_test_app` 业务闭环集成测试 |
+| 公共层 | `03_固件/公共/build_test.ps1` | `phm_test` 单元测试（256 项）+ `phm_test_app` 业务闭环集成测试 + `phm_test_prog` 软 PLC 镜像/VM 测试（139 项） |
 | 平台层 | `03_固件/平台层/build_test.ps1` | `phm_runner` 调度：10 ms scan / 80 ms vib / 100 ms temp / 长按 2 s，14 s 假板全链路 |
 
 平台层把「毫秒时基 + `phm_board_t` 回调」翻译成 `phm_app` 的 on_* 调用；上板时只需用真实驱动填满 9 个回调，`phm_app` 与 `phm_runner` 不改。详见 `03_固件/平台层/README.md`。
+
+### 软 PLC 在线下载（主机侧已实现，上板未做）
+
+设计方案见 [PLC 程序在线下载设计方案 V1.1](01_文档/04_软件/PHM-32A_PLC程序在线下载_设计方案_V1.1_20251227.md)。已实现：PHM-PRG 镜像校验（CRC32/静态校验）、15 条指令的位逻辑 VM（TON/CTU）、IL 汇编器/打包/反汇编。
+
+```powershell
+python 04_工具脚本/plc_dl.py asm 04_工具脚本/plc_demo.il --image 04_工具脚本/demo.prg --build-id 1234 --prog-ver 2
+python 04_工具脚本/plc_dl.py validate 04_工具脚本/demo.prg
+python 04_工具脚本/verify/test_plc_dl.py
+```
+
+D3–D7（程序槽 Flash 存储、Modbus 下载窗口、CDC 成帧、上板验证）尚未实现。
 
 ### 文档
 

@@ -50,6 +50,14 @@ jobs:
               -fno-omit-frame-pointer -I include src/*.c test/test_app.c -lm -o phm_test_app_san
           ./phm_test_app_san
 
+      - name: 附加逻辑 VM 与镜像校验测试（ASan + UBSan）
+        shell: bash
+        run: |
+          cd "03_固件/公共"
+          gcc -std=c11 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined \
+              -fno-omit-frame-pointer -I include src/*.c test/test_prog.c -lm -o phm_test_prog_san
+          ./phm_test_prog_san
+
       - name: 平台层 runner 测试（ASan + UBSan）
         shell: bash
         run: |

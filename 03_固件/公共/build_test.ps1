@@ -36,9 +36,10 @@ function Build-And-Run {
 
 $r1 = Build-And-Run -Name 'phm_test' -TestFile 'test_main.c'
 $r2 = Build-And-Run -Name 'phm_test_app' -TestFile 'test_app.c'
+$r3 = Build-And-Run -Name 'phm_test_prog' -TestFile 'test_prog.c'
 
-if (($r1 -ne 0) -or ($r2 -ne 0)) {
-    Write-Host ("FAILED: unit={0} integration={1}" -f $r1, $r2)
+if (($r1 -ne 0) -or ($r2 -ne 0) -or ($r3 -ne 0)) {
+    Write-Host ("FAILED: unit={0} integration={1} prog={2}" -f $r1, $r2, $r3)
     exit 1
 }
 Write-Host "ALL TESTS PASSED"
